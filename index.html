@@ -38,6 +38,7 @@
   --sent:#7ab3ee; --sent-bg:#172a40;
   --wait-bg:#222f38; color-scheme:dark}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html,body{margin:0}
 body{background:var(--bg);color:var(--fg);font-family:var(--font);font-size:16px;line-height:1.5}
 .wrap{max-width:640px;margin:0 auto;padding-block:16px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
@@ -164,7 +165,7 @@ td.n{font-variant-numeric:tabular-nums}
     <div class="top"><div><label style="margin:0">مسجّل الدخول كـ</label><b id="who"></b></div><button class="chip" id="logout" type="button">خروج</button></div>
   </div>
   <div class="stats" id="stats"></div>
-  <div class="place"><label for="wanum">رقم واتساب للإرسال عليه</label><input id="wanum" type="tel" inputmode="tel" placeholder="01014630138"></div>
+  <div class="place" hidden><label for="wanum">رقم واتساب للإرسال عليه</label><input id="wanum" type="tel" inputmode="tel" placeholder="01014630138"></div>
   <div class="notice" id="ro" hidden>صلاحيتك للعرض فقط. اطلب من صاحب الصفحة يعطيك صلاحية مشاركة (Contributor) عشان تقدر تسجل طلبيات وترد.</div>
 
   <button class="newbtn" id="newbtn" type="button">+ طلبية ناقصة جديدة</button>
@@ -193,7 +194,7 @@ td.n{font-variant-numeric:tabular-nums}
   <div class="tabs" role="tablist">
     <button class="tab" role="tab" data-tab="open" aria-selected="true">مفتوحة <span id="cOpen"></span></button>
     <button class="tab" role="tab" data-tab="done" aria-selected="false">تمت</button>
-    <button class="tab" role="tab" data-tab="dash" aria-selected="false">لوحة المتابعة</button>
+    
   </div>
   <div class="list" id="list"><div class="empty"><b>جاري التحميل…</b></div></div>
 </div>
@@ -392,8 +393,9 @@ $("form").addEventListener("submit",async e=>{
 refreshNew();setTitle();draw();
 
 let fs,started=false,unsubs=[];
-function showLogin(msg){$("login").hidden=false;$("placebox").hidden=true;$("newbtn").hidden=true;me="";drawLogin();$("list").innerHTML='<div class="empty"><b>سجّل الدخول</b>اختار مكانك وادخل كلمة المرور.</div>';$("stats").innerHTML="";if(msg){$("lerr").textContent=msg;$("lerr").hidden=false}}
+function showLogin(msg){$("wanum").parentElement.hidden=true;$("login").hidden=false;$("placebox").hidden=true;$("newbtn").hidden=true;me="";drawLogin();$("list").innerHTML='<div class="empty"><b>سجّل الدخول</b>اختار مكانك وادخل كلمة المرور.</div>';$("stats").innerHTML="";if(msg){$("lerr").textContent=msg;$("lerr").hidden=false}}
 function start(){
+  $("wanum").parentElement.hidden=false;
   $("login").hidden=true;$("placebox").hidden=false;$("newbtn").hidden=false;$("lerr").hidden=true;
   drawPlaces();
   fs=firebase.firestore();
