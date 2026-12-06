@@ -79,11 +79,20 @@ td.n{font-variant-numeric:tabular-nums}
 .rng{display:flex;gap:8px;flex-wrap:wrap}
 .exp{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-weight:600;padding:0 16px}
 form{margin-top:16px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px;display:grid;gap:12px}
-form label{font-size:.85rem;color:var(--muted);display:block;margin-bottom:4px}
-input{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px}
-.go{min-height:46px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-fg);font-weight:700}
+form label,.sf label{font-size:.85rem;color:var(--muted);display:block;margin-bottom:4px}
+input,select{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px}
+.go{min-height:46px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-fg);font-weight:700;width:100%}
+.go:disabled{opacity:.5}
 .notice{background:var(--warn-bg);color:var(--warn);border-radius:10px;padding:10px 12px;font-size:.92rem}
 .out{border:0;background:none;color:var(--muted);text-decoration:underline;min-height:44px}
+.stockbox{display:grid;gap:12px;margin-top:16px}
+.sf{display:grid;gap:10px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.neg{color:var(--no);font-weight:700}
+.mn{width:70px;min-height:36px;padding:4px 8px}
+.sup{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:.9rem}
+.sup:last-child{border:0}
+.sup button{border:0;background:none;color:var(--no);font-weight:700;min-height:36px;padding:0 8px}
 </style>
 </head>
 <body>
@@ -100,6 +109,22 @@ input{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px soli
     <button type="submit" class="go" id="lgo">دخول</button>
     <div class="notice" id="lerr" hidden></div>
   </form>
+
+  <div id="stockwrap" class="stockbox" hidden>
+    <div class="panel"><h3>توريد للمخزن</h3>
+      <p class="hint">سجّل البضاعة اللي بتديها للمخزن. بتزود رصيده، والمسحوب بيتخصم لوحده.</p>
+      <div class="sf">
+        <div><label for="sitem">الصنف</label><input id="sitem" list="sitems" placeholder="اكتب أو اختار الصنف" autocomplete="off"><datalist id="sitems"></datalist></div>
+        <div class="row2">
+          <div><label for="sqty">الكمية</label><input id="sqty" type="number" inputmode="decimal" min="0" step="any"></div>
+          <div><label for="sunit">الوحدة</label><select id="sunit"></select></div>
+        </div>
+        <button type="button" class="go" id="sadd">+ إضافة للمخزن</button>
+      </div>
+    </div>
+    <div id="stockout" class="stockbox" style="margin-top:0"></div>
+  </div>
+
   <div class="list" id="list"><div class="empty"><b>جاري التحميل…</b></div></div>
 </div>
 
@@ -111,12 +136,75 @@ input{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px soli
 const PLACES=["مكارم","الكورنيش","المخزن"];
 const SLUG={"مكارم":"makarem","الكورنيش":"corniche","المخزن":"store"};
 const ST={available:"متوفر",unavailable:"غير متوفر",sent:"تم الإرسال"};
+const STORE="المخزن";
+const BASE_ITEMS=["خميرة","زيت أولين","استرتش","سيلفر","كاشير /ص","كاشير /ك","كاتشب جركن","زيت شورتن","خل","زيت 1 لتر","زيت 700 ملل","صابون","بطاطس زنجر","رومي مقلي","شيدر مقلي","بيض","كاتشب ظرف صغير","زبادي","صلصة","صلصة بيتزا","قشطة","كاتشب علب (ظرف كبير)","مشروم","برجر صغير","برجر كبير"];
+const UNITS=["باكو","برميل","بكرة","جركن","كرتونة","زجاجة","سرفيس","طبق","جرام","علبة","قطعة"];
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let range=7, docs=[], unsub=null;
+const ITEM_ID=n=>n.replace(/\//g,"∕").trim();
+const fmt=n=>String(Math.round(n*100)/100);
+let range=7, docs=[], unsubs=[], fs=null, supply=[], mins={}, unitOf={};
+
+$("sunit").innerHTML=UNITS.map(u=>`<option>${esc(u)}</option>`).join("");
+function drawItemsList(names){$("sitems").innerHTML=names.map(i=>`<option value="${esc(i)}">`).join("")}
+drawItemsList(BASE_ITEMS);
+$("sitem").addEventListener("change",()=>{const u=unitOf[$("sitem").value.trim()];if(u)$("sunit").value=u});
 
 function dur(ms){const m=Math.round(ms/60000);if(m<60)return m+" د";const h=m/60;return h<24?(Math.round(h*10)/10)+" س":(Math.round(h/24*10)/10)+" يوم"}
 function bars(o,n,cls){const e=Object.entries(o).sort((a,b)=>b[1]-a[1]).slice(0,n);if(!e.length)return'<p class="hint">لا توجد بيانات بعد.</p>';const mx=e[0][1];return e.map(([k,v])=>`<div class="brow ${cls||""}"><span class="l" title="${esc(k)}">${esc(k)}</span><span class="t"><i style="width:${Math.max(4,v/mx*100)}%"></i></span><b>${v}</b></div>`).join("")}
+
+/* ===== المخزون ===== */
+function stockRows(){
+  const key=(i,u)=>i+"|"+u, m={};
+  supply.forEach(s=>{
+    const k=key(s.item,s.unit);
+    const x=m[k]||(m[k]={item:s.item,unit:s.unit,in:0,out:0,first:Infinity});
+    x.in+=Number(s.qty)||0;
+    x.first=Math.min(x.first,s.createdAt);
+  });
+  docs.forEach(d=>{
+    if(!(d.targets||[]).includes(STORE))return;
+    const r=(d.resp||{})[STORE];
+    if(!r||r.s!=="sent")return;
+    const x=m[key(d.item,d.unit)];
+    if(x&&r.t>=x.first)x.out+=Number(d.qty)||0;
+  });
+  return Object.values(m).map(x=>{
+    const bal=x.in-x.out, min=Number((mins[x.item]||{}).min)||0;
+    return {...x,bal,min};
+  }).sort((a,b)=>(b.bal<=b.min)-(a.bal<=a.min)||a.bal-b.bal||a.item.localeCompare(b.item,"ar"));
+}
+function drawStock(){
+  if(!fs)return;
+  const rows=stockRows(), low=rows.filter(r=>r.bal<=r.min);
+  const un={};
+  docs.forEach(d=>{if(d.status!=="done"&&((d.resp||{})[STORE]||{}).s==="unavailable")un[d.item]=(un[d.item]||0)+1});
+  const lowH=low.length
+    ?low.map(r=>`<div class="late"><span>${esc(r.item)} (${esc(r.unit)})<br><small class="meta">الرصيد ${fmt(r.bal)}${r.min?" · الحد الأدنى "+fmt(r.min):""}</small></span><em>${r.bal<=0?"خلص":"قرّب يخلص"}</em></div>`).join("")
+    :'<p class="hint">مفيش نواقص في المخزن حاليًا.</p>';
+  const tbl=rows.length
+    ?`<div class="tblw"><table><thead><tr><th>الصنف</th><th>توريد</th><th>مسحوب</th><th>الرصيد</th><th>حد أدنى</th></tr></thead><tbody>${rows.map(r=>`<tr><td><b>${esc(r.item)}</b> <small class="meta">${esc(r.unit)}</small></td><td class="n">${fmt(r.in)}</td><td class="n">${fmt(r.out)}</td><td class="n ${r.bal<=r.min?"neg":""}">${fmt(r.bal)}</td><td><input class="mn" type="number" inputmode="decimal" min="0" step="any" data-mn="${esc(r.item)}" value="${r.min||""}" placeholder="0"></td></tr>`).join("")}</tbody></table></div>`
+    :'<p class="hint">لسه مفيش توريد مسجل. سجّل أول توريد من فوق.</p>';
+  const sup=supply.slice(0,10).map(s=>`<div class="sup"><span>${esc(s.item)} — ${fmt(Number(s.qty)||0)} ${esc(s.unit)}<br><small class="meta">${new Date(s.createdAt).toLocaleDateString("ar-EG",{day:"numeric",month:"short"})}</small></span><button type="button" data-delsup="${esc(s.id)}">حذف</button></div>`).join("");
+  $("stockout").innerHTML=`
+    <div class="panel"><h3>نواقص المخزن</h3>${lowH}</div>
+    <div class="panel"><h3>رصيد المخزن</h3><p class="hint">الرصيد = اللي اتورد − اللي المخزن رد عليه "تم الإرسال". اكتب حد أدنى لأي صنف عشان ينبّهك قبل ما يخلص.</p>${tbl}</div>
+    <div class="panel"><h3>المخزن قال عنها "غير متوفر"</h3><p class="hint">من الطلبيات المفتوحة. محتاجة شراء.</p>${bars(un,8,"u")}</div>
+    ${sup?`<div class="panel"><h3>آخر التوريدات</h3>${sup}</div>`:""}`;
+}
+async function addSupply(){
+  const it=$("sitem").value.trim(),q=Number($("sqty").value),u=$("sunit").value;
+  if(!it||!(q>0)){alert("اكتب الصنف والكمية");return}
+  $("sadd").disabled=true;
+  try{
+    await fs.collection("supply").add({item:it,qty:q,unit:u,createdAt:Date.now()});
+    fs.doc("items/"+ITEM_ID(it)).set({name:it,unit:u},{merge:true}).catch(()=>{});
+    $("sitem").value="";$("sqty").value="";
+  }catch(e){alert("تعذر الحفظ")}
+  $("sadd").disabled=false;
+}
+
+/* ===== لوحة المتابعة ===== */
 function dashData(){
   const now=Date.now(),from=range?now-range*864e5:0,rs=docs.filter(d=>d.createdAt>=from);
   const per={};PLACES.forEach(p=>per[p]={made:0,asked:0,replied:0,rt:0,rtn:0,pending:0,unav:0});
@@ -166,39 +254,61 @@ function drawDash(){
 }
 function exportCsv(){
   const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
-  const fmt=t=>t?new Date(t).toLocaleString("ar-EG"):"";
+  const f=t=>t?new Date(t).toLocaleString("ar-EG"):"";
   const rows=[["الصنف","الكمية","الوحدة","من","مطلوب من","عاجل","الحالة","وقت الطلب","الردود"]];
-  docs.forEach(d=>rows.push([d.item,d.qty,d.unit,d.by,(d.targets||[]).join(" / "),d.urgent?"نعم":"لا",d.status==="done"?"تمت":"مفتوحة",fmt(d.createdAt),Object.entries(d.resp||{}).map(([p,r])=>p+": "+ST[r.s]).join(" | ")]));
+  docs.forEach(d=>rows.push([d.item,d.qty,d.unit,d.by,(d.targets||[]).join(" / "),d.urgent?"نعم":"لا",d.status==="done"?"تمت":"مفتوحة",f(d.createdAt),Object.entries(d.resp||{}).map(([p,r])=>p+": "+ST[r.s]).join(" | ")]));
   const blob=new Blob(["\ufeff"+rows.map(r=>r.map(q).join(",")).join("\n")],{type:"text/csv;charset=utf-8"});
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="talabat-naqs.csv";document.body.appendChild(a);a.click();a.remove();
 }
 document.addEventListener("click",e=>{
   const b=e.target.closest("button");if(!b)return;
   if(b.dataset.range!==undefined){range=Number(b.dataset.range);drawDash();return}
-  if(b.id==="export"){exportCsv()}
+  if(b.id==="export"){exportCsv();return}
+  if(b.id==="sadd"){addSupply();return}
+  if(b.dataset.delsup){if(confirm("تحذف التوريد ده؟"))fs.doc("supply/"+b.dataset.delsup).delete().catch(()=>alert("تعذر الحذف"));return}
 });
+document.addEventListener("change",e=>{
+  const i=e.target;
+  if(i.dataset&&i.dataset.mn!==undefined&&fs){
+    const item=i.dataset.mn,v=Number(i.value)||0;
+    fs.doc("stockmin/"+ITEM_ID(item)).set({item,min:v}).catch(()=>alert("تعذر حفظ الحد الأدنى"));
+  }
+});
+
 const ADMIN_EMAIL="admin@"+EMAIL_DOMAIN;
 function showLogin(msg){
-  $("login").hidden=false;$("logout").hidden=true;$("list").innerHTML="";
+  $("login").hidden=false;$("logout").hidden=true;$("stockwrap").hidden=true;$("list").innerHTML="";
   if(msg){$("lerr").textContent=msg;$("lerr").hidden=false}else{$("lerr").hidden=true}
 }
 (function(){
   if(!window.firebase||!window.FIREBASE_CONFIG||FIREBASE_CONFIG.apiKey.startsWith("ضع")){
     $("list").innerHTML='<div class="empty"><b>الإعداد ناقص</b></div>';return}
   const app=firebase.initializeApp(FIREBASE_CONFIG,"dashboard");
-  const auth=firebase.auth(app), fs=firebase.firestore(app);
+  const auth=firebase.auth(app);
+  fs=firebase.firestore(app);
   auth.onAuthStateChanged(u=>{
-    if(unsub){try{unsub()}catch(e){}unsub=null}
-    if(!u){docs=[];showLogin();return}
+    unsubs.forEach(f=>{try{f()}catch(e){}});unsubs=[];
+    if(!u){docs=[];supply=[];mins={};showLogin();return}
     if((u.email||"").toLowerCase()!==ADMIN_EMAIL){auth.signOut();showLogin("الحساب ده غير مسموح له.");return}
-    $("login").hidden=true;$("logout").hidden=false;
+    $("login").hidden=true;$("logout").hidden=false;$("stockwrap").hidden=false;
     $("list").innerHTML='<div class="empty"><b>جاري التحميل…</b></div>';
     const slow=setTimeout(()=>{$("list").innerHTML='<div class="empty"><b>مش قادر أوصل للبيانات</b>اتأكد من الإنترنت واستنى لحظة.</div>'},10000);
-    unsub=fs.collection("requests").orderBy("createdAt","desc").limit(300).onSnapshot(snap=>{
+    unsubs.push(fs.collection("requests").orderBy("createdAt","desc").limit(300).onSnapshot(snap=>{
       clearTimeout(slow);
       docs=snap.docs.map(s=>({id:s.id,...s.data()}));
-      drawDash();
-    },()=>{clearTimeout(slow);$("list").innerHTML='<div class="empty"><b>مفيش صلاحية للقراءة</b>لازم حساب المدير يكون مضاف في قواعد Firebase.</div>'});
+      drawDash();drawStock();
+    },()=>{clearTimeout(slow);$("list").innerHTML='<div class="empty"><b>مفيش صلاحية للقراءة</b>لازم حساب المدير يكون مضاف في قواعد Firebase.</div>'}));
+    unsubs.push(fs.collection("supply").orderBy("createdAt","desc").limit(500).onSnapshot(sn=>{
+      supply=sn.docs.map(s=>({id:s.id,...s.data()}));drawStock();
+    },()=>{$("stockout").innerHTML='<div class="empty"><b>مفيش صلاحية للمخزون</b>انشر قواعد Firebase الجديدة (Rules ← Publish).</div>'}));
+    unsubs.push(fs.collection("stockmin").onSnapshot(sn=>{
+      mins={};sn.docs.forEach(s=>{const v=s.data();if(v.item)mins[v.item]=v});drawStock();
+    },()=>{}));
+    unsubs.push(fs.collection("items").onSnapshot(sn=>{
+      const set=new Set(BASE_ITEMS);
+      sn.docs.forEach(x=>{const v=x.data();if(v.name){set.add(v.name);if(v.unit)unitOf[v.name]=v.unit}});
+      drawItemsList([...set].sort((a,b)=>a.localeCompare(b,"ar")));
+    },()=>{}));
   });
   $("login").addEventListener("submit",async e=>{
     e.preventDefault();$("lgo").disabled=true;
