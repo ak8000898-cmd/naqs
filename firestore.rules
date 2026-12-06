@@ -7,7 +7,12 @@ service cloud.firestore {
           'makarem@naqs.app', 'corniche@naqs.app', 'store@naqs.app', 'admin@naqs.app'
         ];
     }
+    function isAdmin() {
+      return request.auth != null && request.auth.token.email == 'admin@naqs.app';
+    }
     match /requests/{id} { allow read, write: if allowed(); }
     match /items/{id}    { allow read, write: if allowed(); }
+    match /supply/{id}   { allow read: if allowed(); allow write: if isAdmin(); }
+    match /stockmin/{id} { allow read: if allowed(); allow write: if isAdmin(); }
   }
 }
