@@ -432,7 +432,7 @@ function start(){
   auth.onAuthStateChanged(u=>{
     unsubs.forEach(f=>{try{f()}catch(e){}});unsubs=[];
     if(!u){db=null;docs=[];showLogin();return}
-    if((u.email||"").toLowerCase()===emailOf("المدير")){location.href="dashboard.html";return}
+    if((u.email||"").toLowerCase()===emailOf("المدير")){if(document.referrer.indexOf("dashboard.html")>-1){auth.signOut();return}location.href="dashboard.html";return}
     const p=PLACES.find(x=>(u.email||"").toLowerCase()===emailOf(x));
     if(!p){auth.signOut();showLogin("الحساب ده غير مسموح له.");return}
     me=p;unseen=0;setTitle();$("badge").hidden=true;start();
