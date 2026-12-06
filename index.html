@@ -11,7 +11,6 @@
 <title>طلبيات النواقص</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap">
 <style>
-/* Layout: one narrow column, phone-first. Header + place picker, new-request sheet, filter tabs, request cards with per-place reply chips. */
 :root{
   --bg:#f3f5f6; --surface:#ffffff; --fg:#14212b; --muted:#5d6b76; --line:#dde3e7;
   --accent:#0f6b63; --accent-fg:#ffffff;
@@ -138,6 +137,7 @@ td.n{font-variant-numeric:tabular-nums}
 .late em{font-style:normal;color:var(--no);font-weight:700;white-space:nowrap}
 .rng{display:flex;gap:8px;flex-wrap:wrap}
 .exp{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-weight:600;padding:0 16px}
+.foot .wa{background:#1f9d55;color:#fff;border-color:#1f9d55}
 </style>
 </head>
 <body>
@@ -160,6 +160,7 @@ td.n{font-variant-numeric:tabular-nums}
     <div class="top"><div><label style="margin:0">مسجّل الدخول كـ</label><b id="who"></b></div><button class="chip" id="logout" type="button">خروج</button></div>
   </div>
   <div class="stats" id="stats"></div>
+  <div class="place"><label for="wanum">رقم واتساب للإرسال عليه</label><input id="wanum" type="tel" inputmode="tel" placeholder="01014630138"></div>
   <div class="notice" id="ro" hidden>صلاحيتك للعرض فقط. اطلب من صاحب الصفحة يعطيك صلاحية مشاركة (Contributor) عشان تقدر تسجل طلبيات وترد.</div>
 
   <button class="newbtn" id="newbtn" type="button">+ طلبية ناقصة جديدة</button>
@@ -314,9 +315,28 @@ function draw(){
       <div class="head"><h2 class="item">${esc(d.item)}${d.urgent?'<span class="tag">عاجل</span>':""}</h2><span class="qty">${esc(d.qty)} ${esc(d.unit)}</span></div>
       <div class="meta">من ${esc(d.by)} · ${ago(d.createdAt)}</div>
       ${d.note?`<div class="note">${esc(d.note)}</div>`:""}
-      <div class="resp">${rows}</div>${btns}${foot}</article>`;
+      <div class="resp">${rows}</div>${btns}<div class="foot"><button class="wa" data-id="${esc(d.id)}" data-wa>ابعت على واتساب</button></div>${foot}</article>`;
   }).join("");
 }
+
+const NTFY_TOPIC="kamouna-naqs-x7k2q9m4";
+function notifyPhone(d){
+  const body=["الصنف: "+d.item,"الكمية: "+d.qty+" "+d.unit,"من: "+d.by,"مطلوب من: "+d.targets.join("، ")];
+  if(d.note)body.push("ملاحظة: "+d.note);
+  fetch("https://ntfy.sh/",{method:"POST",body:JSON.stringify({topic:NTFY_TOPIC,title:(d.urgent?"🔴 عاجل — ":"")+"طلبية ناقصة جديدة",message:body.join("\n"),priority:d.urgent?5:3})}).catch(()=>{});
+}
+function sendWA(id){
+  const d=docs.find(x=>x.id===id);if(!d)return;
+  let n=$("wanum").value.replace(/\D/g,"");
+  if(n.startsWith("00"))n=n.slice(2);
+  if(n.startsWith("0"))n="20"+n.slice(1);
+  if(n.length<11){toast("اكتب رقم الواتساب الأول");$("wanum").focus();return}
+  try{localStorage.setItem("wanum",$("wanum").value)}catch(e){}
+  const lines=[(d.urgent?"🔴 عاجل — ":"")+"طلبية ناقصة","الصنف: "+d.item,"الكمية: "+d.qty+" "+d.unit,"من: "+d.by,"مطلوب من: "+(d.targets||[]).join("، ")];
+  if(d.note)lines.push("ملاحظة: "+d.note);
+  window.open("https://wa.me/"+n+"?text="+encodeURIComponent(lines.join("\n")),"_blank");
+}
+try{$("wanum").value=localStorage.getItem("wanum")||""}catch(e){}
 
 document.addEventListener("click",async e=>{
   const b=e.target.closest("button");if(!b)return;
@@ -329,6 +349,7 @@ document.addEventListener("click",async e=>{
   if(b.id==="newbtn"){$("form").hidden=false;$("item").focus();return}
   if(b.id==="urgent"){b.setAttribute("aria-pressed",String(b.getAttribute("aria-pressed")!=="true"));return}
   if(b.id==="cancel"){$("form").hidden=true;$("form").reset();return}
+  if("wa" in b.dataset){sendWA(b.dataset.id);return}
   try{
     if(b.dataset.resp){await db.doc("requests/"+b.dataset.id).update({resp:{[me]:{s:b.dataset.resp,t:Date.now()}}})}
     else if("close" in b.dataset){await db.doc("requests/"+b.dataset.id).update({status:"done",doneAt:Date.now()});toast("تم قفل الطلبية")}
@@ -345,6 +366,7 @@ $("form").addEventListener("submit",async e=>{
     const nm=$("item").value.trim();
     db.saveItem&&db.saveItem(nm,$("unit").value).catch(()=>{});
     await db.collection("requests").add({item:$("item").value.trim(),qty:Number($("qty").value),unit:$("unit").value,targets:[...targets],note:$("note").value.trim(),urgent:$("urgent").getAttribute("aria-pressed")==="true",by:me,createdAt:Date.now(),status:"open",resp:{}});
+    notifyPhone({item:$("item").value.trim(),qty:$("qty").value,unit:$("unit").value,targets:[...targets],note:$("note").value.trim(),urgent:$("urgent").getAttribute("aria-pressed")==="true",by:me});
     $("form").reset();$("urgent").setAttribute("aria-pressed","false");$("form").hidden=true;toast("تم إرسال الطلبية");
   }catch(err){toast("تعذر الإرسال، حاول تاني")}
   btn.disabled=false;
