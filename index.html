@@ -352,7 +352,7 @@ try{$("wanum").value=localStorage.getItem("wanum")||""}catch(e){}
 
 document.addEventListener("click",async e=>{
   const b=e.target.closest("button");if(!b)return;
-  if(b.dataset.lplace){lp=b.dataset.lplace;drawLogin();return}
+  if(b.dataset.lplace){if(b.dataset.lplace==="المدير"){location.href="dashboard.html";return}lp=b.dataset.lplace;drawLogin();return}
   if(b.id==="logout"){firebase.auth().signOut();return}
   if(b.dataset.target){const p=b.dataset.target;targets.has(p)?targets.delete(p):targets.add(p);drawTargets();return}
   if(b.dataset.tab){tab=b.dataset.tab;document.querySelectorAll(".tab").forEach(t=>t.setAttribute("aria-selected",t===b));draw();return}
@@ -432,7 +432,7 @@ function start(){
   auth.onAuthStateChanged(u=>{
     unsubs.forEach(f=>{try{f()}catch(e){}});unsubs=[];
     if(!u){db=null;docs=[];showLogin();return}
-    if((u.email||"").toLowerCase()===emailOf("المدير")){if(document.referrer.indexOf("dashboard.html")>-1){auth.signOut();return}location.href="dashboard.html";return}
+    if((u.email||"").toLowerCase()===emailOf("المدير")){auth.signOut();return}
     const p=PLACES.find(x=>(u.email||"").toLowerCase()===emailOf(x));
     if(!p){auth.signOut();showLogin("الحساب ده غير مسموح له.");return}
     me=p;unseen=0;setTitle();$("badge").hidden=true;start();
