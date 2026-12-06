@@ -7,6 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>طلبيات النواقص</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap">
@@ -40,6 +41,8 @@ button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.brand{display:flex;gap:10px;align-items:center}
+.logo{width:48px;height:48px;border-radius:12px;object-fit:cover;flex:none}
 .badge{background:var(--warn);color:#fff;border-radius:99px;padding:2px 10px;font-size:.85rem;font-weight:700;min-width:28px;text-align:center}
 .place{margin-top:16px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px}
 .place label{display:block;font-size:.85rem;color:var(--muted);margin-bottom:8px}
@@ -105,6 +108,10 @@ input,select,textarea{width:100%;background:var(--bg);border:1px solid var(--lin
 .msg{margin-top:12px;background:var(--warn-bg);border:1px solid var(--warn);border-radius:12px;padding:12px;display:grid;gap:8px}
 .msg.urg{background:var(--no-bg);border-color:var(--no)}
 .msg .mh{display:flex;justify-content:space-between;gap:8px}
+.msg .rrow{display:flex;gap:8px}
+.msg .rrow input{flex:1;min-height:42px}
+.msg .rrow button{min-width:70px}
+.msg .qk{display:flex;gap:8px;flex-wrap:wrap}
 .late{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:.9rem}
 .late:last-child{border:0}
 .late em{font-style:normal;color:var(--no);font-weight:700;white-space:nowrap}
@@ -116,14 +123,27 @@ input,select,textarea{width:100%;background:var(--bg);border:1px solid var(--lin
 .sup:last-child{border:0}
 .sup button{border:0;background:none;color:var(--no);font-weight:700;min-height:36px;padding:0 8px}
 #spendbox .sup{background:var(--ok-bg);color:var(--ok);border-radius:10px;padding:8px 12px;margin-bottom:6px;border:0;font-weight:600}
+.chat{margin-top:14px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px;display:grid;gap:10px}
+.clist{display:grid;gap:8px;max-height:55vh;overflow-y:auto;align-content:start}
+.bub{max-width:85%;background:var(--wait-bg);border-radius:12px;padding:8px 12px;justify-self:start;overflow-wrap:anywhere}
+.bub.me{background:var(--accent);color:var(--accent-fg);justify-self:end}
+.bub b{display:block;font-size:.78rem;opacity:.85}
+.bub small{display:block;font-size:.7rem;opacity:.75;margin-top:2px}
+.crow{display:flex;gap:8px}
+.crow input{flex:1}
+.crow button{min-width:80px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-fg);font-weight:700}
+.crow button:disabled{opacity:.5}
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="top">
-    <div>
-      <h1>طلبيات النواقص</h1>
-      <p class="sub">مكارم · الكورنيش · المخزن · التوريد — التحديث لحظي</p>
+    <div class="brand">
+      <img class="logo" src="logo.png" alt="" onerror="this.remove()">
+      <div>
+        <h1>طلبيات النواقص</h1>
+        <p class="sub">مكارم · الكورنيش · المخزن · التوريد — التحديث لحظي</p>
+      </div>
     </div>
     <span id="badge" class="badge" hidden>0</span>
   </div>
@@ -184,8 +204,13 @@ input,select,textarea{width:100%;background:var(--bg);border:1px solid var(--lin
   <div class="tabs" role="tablist">
     <button class="tab" role="tab" data-tab="open" aria-selected="true">مفتوحة <span id="cOpen"></span></button>
     <button class="tab" role="tab" data-tab="done" aria-selected="false">تمت</button>
+    <button class="tab" role="tab" data-tab="chat" aria-selected="false">المحادثة <span id="cChat"></span></button>
   </div>
   <div class="list" id="list"><div class="empty"><b>جاري التحميل…</b></div></div>
+  <div class="chat" id="chatbox" hidden>
+    <div class="clist" id="clist"></div>
+    <div class="crow"><input id="ctext" placeholder="اكتب رسالة للكل…" autocomplete="off"><button type="button" id="csend">إرسال</button></div>
+  </div>
 </div>
 <div class="toast" id="toast" hidden></div>
 
@@ -207,8 +232,8 @@ const unitOf={};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt=n=>String(Math.round(n*100)/100);
 const num=s=>Number(String(s).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)));
-let db=null, canWrite=true, me="", tab="open", docs=[], firstSnap=true, firstMsg=true, unseen=0, targets=new Set(), toastT=0;
-let supply=[], mins={}, msgs=[], slines=[], pend=[];
+let db=null, canWrite=true, me="", tab="open", docs=[], firstSnap=true, firstMsg=true, firstChat=true, unseen=0, targets=new Set(), toastT=0;
+let supply=[], mins={}, msgs=[], chat=[], slines=[], pend=[];
 let lp="", fs=null, unsubs=[];
 const SLUG={"مكارم":"makarem","الكورنيش":"corniche","المخزن":"store","التوريد":"supply","المدير":"admin"};
 const emailOf=p=>SLUG[p]+"@"+EMAIL_DOMAIN;
@@ -249,6 +274,29 @@ function drawTargets(){
 function ready(){return db&&canWrite&&me}
 function refreshNew(){$("newbtn").disabled=!(db&&canWrite&&me);$("newbtn").textContent=me?"+ طلبية ناقصة جديدة":"اختار مكانك الأول"}
 
+/* ===== المحادثة ===== */
+const seenKey=()=>"chatseen_"+me;
+function chatSeen(){try{return Number(localStorage.getItem(seenKey()))||0}catch(e){return 0}}
+function markChatSeen(){try{localStorage.setItem(seenKey(),String(Date.now()))}catch(e){}}
+function updateChatBadge(){const n=chat.filter(m=>m.by!==me&&m.createdAt>chatSeen()).length;$("cChat").textContent=n?`(${n})`:""}
+function drawChat(){
+  const el=$("clist");
+  el.innerHTML=chat.slice().reverse().map(m=>`<div class="bub ${m.by===me?"me":""}"><b>${esc(m.by)}</b><div>${esc(m.text)}</div><small>${ago(m.createdAt)}</small></div>`).join("")||'<div class="empty"><b>لسه مفيش رسايل</b>ابدأ المحادثة.</div>';
+  el.scrollTop=el.scrollHeight;
+}
+async function sendChat(){
+  const t=$("ctext").value.trim();
+  if(!t||!fs||!me)return;
+  $("csend").disabled=true;
+  try{
+    await fs.collection("chat").add({text:t,by:me,createdAt:Date.now()});
+    $("ctext").value="";
+    [NTFY_ADMIN,...PLACES.filter(p=>p!==me).map(p=>NTFY[p])].forEach(tp=>push(tp,"💬 "+me,t,false));
+  }catch(e){toast("تعذر الإرسال")}
+  $("csend").disabled=false;
+}
+$("ctext").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();sendChat()}});
+
 /* ===== المخزون ===== */
 function stockRows(){
   const key=(i,u)=>i+"|"+u, m={};
@@ -282,7 +330,20 @@ function drawStockPanel(){
 
 /* ===== الرسائل ===== */
 function drawMsgs(){
-  $("msgs").innerHTML=msgs.map(m=>`<div class="msg ${m.urgent?"urg":""}"><div class="mh"><b>${m.urgent?"🔴 عاجل — ":""}رسالة من المدير</b><small class="meta">${ago(m.createdAt)}</small></div><div>${esc(m.text)}</div><div><button type="button" class="chip" data-readmsg="${esc(m.id)}">تم القراءة</button></div></div>`).join("");
+  $("msgs").innerHTML=msgs.map(m=>{
+    const id=esc(m.id);
+    return `<div class="msg ${m.urgent?"urg":""}"><div class="mh"><b>${m.urgent?"🔴 عاجل — ":""}رسالة من المدير</b><small class="meta">${ago(m.createdAt)}</small></div><div>${esc(m.text)}</div>
+    <div class="rrow"><input class="rin" data-rid="${id}" placeholder="اكتب ردك…"><button type="button" class="chip" data-sendreply="${id}">رد</button></div>
+    <div class="qk"><button type="button" class="chip" data-qid="${id}" data-qtext="تمام ✅">تمام ✅</button><button type="button" class="chip" data-qid="${id}" data-qtext="تم الاستلام">تم الاستلام</button><button type="button" class="chip" data-readmsg="${id}">قرأتها بس</button></div></div>`;
+  }).join("");
+}
+async function replyMsg(id,text){
+  try{
+    const now=Date.now();
+    await fs.doc("messages/"+id).update({read:true,readAt:now,reply:text,replyAt:now});
+    push(NTFY_ADMIN,"رد من "+me,text,false);
+    toast("تم إرسال ردك");
+  }catch(e){toast("تعذر إرسال الرد")}
 }
 
 /* ===== توريد (حساب التوريد) ===== */
@@ -330,10 +391,14 @@ function draw(){
   const waiting=me?open.filter(d=>(d.targets||[]).includes(me)&&!(d.resp||{})[me]).length:0;
   $("stats").innerHTML=`<div class="stat ${waiting?"hot":""}"><b>${waiting}</b><span>بانتظار ردك</span></div><div class="stat"><b>${open.length}</b><span>مفتوحة</span></div><div class="stat"><b>${done.length}</b><span>تمت</span></div>`;
   drawStockPanel();
+  const inChat=tab==="chat"&&!!me;
+  $("list").hidden=inChat;$("chatbox").hidden=!inChat;
+  updateChatBadge();
+  if(inChat){markChatSeen();updateChatBadge();drawChat();return}
   open.sort((a,b)=>(b.urgent?1:0)-(a.urgent?1:0));
-  const show=tab==="open"?open:done;
+  const show=tab==="done"?done:open;
   if(!show.length){
-    $("list").innerHTML=tab==="open"
+    $("list").innerHTML=tab!=="done"
       ?`<div class="empty"><b>مفيش طلبيات مفتوحة</b>أي طلبية جديدة هتظهر هنا عند الكل فورًا.</div>`
       :`<div class="empty"><b>مفيش طلبيات منتهية</b>الطلبيات اللي بتتقفل بتظهر هنا.</div>`;
     return;
@@ -370,6 +435,7 @@ try{$("wanum").value=localStorage.getItem("wanum")||""}catch(e){}
 
 document.addEventListener("click",async e=>{
   const b=e.target.closest("button");if(!b)return;
+  if(b.id==="csend"){sendChat();return}
   if(b.dataset.lplace){if(b.dataset.lplace==="المدير"){location.href="dashboard.html";return}lp=b.dataset.lplace;drawLogin();return}
   if(b.id==="logout"){firebase.auth().signOut();return}
   if(b.dataset.target){const p=b.dataset.target;targets.has(p)?targets.delete(p):targets.add(p);drawTargets();return}
@@ -384,6 +450,13 @@ document.addEventListener("click",async e=>{
   if(b.id==="sadd"){addSupply();return}
   if(b.dataset.rmsup!==undefined){slines.splice(Number(b.dataset.rmsup),1);drawSpend();return}
   if(b.dataset.delsup){if(confirm("تحذف التوريد ده؟"))fs.doc("supply/"+b.dataset.delsup).delete().catch(()=>toast("تعذر الحذف"));return}
+  if(b.dataset.sendreply){
+    const inp=document.querySelector('input[data-rid="'+b.dataset.sendreply+'"]');
+    const t=inp?inp.value.trim():"";
+    if(!t){toast("اكتب ردك الأول");return}
+    replyMsg(b.dataset.sendreply,t);return;
+  }
+  if(b.dataset.qid){replyMsg(b.dataset.qid,b.dataset.qtext);return}
   if(b.dataset.readmsg){fs.doc("messages/"+b.dataset.readmsg).update({read:true,readAt:Date.now()}).catch(()=>toast("تعذر الحفظ"));return}
   if(b.dataset.reorder){
     const q=num(prompt("الكمية المطلوبة من التوريد؟")||"");
@@ -426,9 +499,9 @@ refreshNew();setTitle();draw();
 
 function showLogin(msg){
   $("wanum").parentElement.hidden=true;$("login").hidden=false;$("placebox").hidden=true;$("newbtn").hidden=true;
-  $("supbox").hidden=true;$("stockpanel").hidden=true;$("msgs").innerHTML="";
-  me="";supply=[];mins={};msgs=[];drawLogin();
-  $("list").innerHTML='<div class="empty"><b>سجّل الدخول</b>اختار مكانك وادخل كلمة المرور.</div>';$("stats").innerHTML="";
+  $("supbox").hidden=true;$("stockpanel").hidden=true;$("msgs").innerHTML="";$("chatbox").hidden=true;$("list").hidden=false;
+  me="";supply=[];mins={};msgs=[];chat=[];drawLogin();
+  $("list").innerHTML='<div class="empty"><b>سجّل الدخول</b>اختار مكانك وادخل كلمة المرور.</div>';$("stats").innerHTML="";$("cChat").textContent="";
   if(msg){$("lerr").textContent=msg;$("lerr").hidden=false}
 }
 function start(){
@@ -459,6 +532,24 @@ function start(){
       });
     }
     firstMsg=false;drawMsgs();
+  },()=>{}));
+  firstChat=true;
+  unsubs.push(fs.collection("chat").orderBy("createdAt","desc").limit(100).onSnapshot(sn=>{
+    chat=sn.docs.map(s=>({id:s.id,...s.data()}));
+    if(!firstChat){
+      sn.docChanges().forEach(c=>{
+        if(c.type==="added"&&!c.doc.metadata.hasPendingWrites){
+          const m=c.doc.data();
+          if(m.by!==me&&tab!=="chat"){
+            toast("💬 "+m.by+": "+m.text);
+            try{if(Notification.permission==="granted"&&document.hidden)new Notification("💬 "+m.by,{body:m.text,icon:"icon-192.png"})}catch(e){}
+          }
+        }
+      });
+    }
+    firstChat=false;
+    if(tab==="chat"){markChatSeen();drawChat()}
+    updateChatBadge();
   },()=>{}));
   firstSnap=true;
   const slow=setTimeout(()=>{if(firstSnap)$("list").innerHTML='<div class="empty"><b>مش قادر أوصل للبيانات</b>اتأكد من الإنترنت واستنى لحظة.</div>'},10000);
@@ -504,4 +595,4 @@ function start(){
   if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 })();
 </script>
-</html>
+</html> 
