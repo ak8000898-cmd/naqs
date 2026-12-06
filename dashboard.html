@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0f6b63">
+<link rel="icon" href="icon-192.png">
 <title>لوحة المتابعة</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap">
 <style>
@@ -36,6 +37,8 @@ button{font:inherit;color:inherit;cursor:pointer}
 a{color:inherit}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.brand{display:flex;gap:10px;align-items:center}
+.logo{width:48px;height:48px;border-radius:12px;object-fit:cover;flex:none}
 .back{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--line);background:var(--surface);border-radius:99px;font-weight:700;text-decoration:none}
 .chip{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:6px 14px;font-weight:600;min-height:40px}
 .chip[aria-pressed="true"]{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
@@ -101,14 +104,29 @@ textarea{min-height:80px;resize:vertical}
 .foot2{display:flex;gap:8px;margin-top:8px}
 .foot2 button{min-height:38px;border-radius:10px;border:1px solid var(--line);background:var(--surface);padding:0 14px;font-weight:600}
 .foot2 .dl{color:var(--no)}
+.rep{margin-top:6px;background:var(--ok-bg);color:var(--ok);border-radius:8px;padding:6px 10px;font-weight:600}
+.toast{position:fixed;left:max(16px,env(safe-area-inset-left,0px));right:max(16px,env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));max-width:608px;margin:0 auto;background:var(--fg);color:var(--bg);border-radius:12px;padding:12px 16px;font-weight:600;z-index:20;box-shadow:0 6px 24px rgba(0,0,0,.25)}
+.clist{display:grid;gap:8px;max-height:50vh;overflow-y:auto;align-content:start}
+.bub{max-width:85%;background:var(--wait-bg);border-radius:12px;padding:8px 12px;justify-self:start;overflow-wrap:anywhere}
+.bub.me{background:var(--accent);color:var(--accent-fg);justify-self:end}
+.bub b{display:block;font-size:.78rem;opacity:.85}
+.bub small{display:block;font-size:.7rem;opacity:.75;margin-top:2px}
+.bub .dlc{border:0;background:none;color:inherit;opacity:.8;text-decoration:underline;font-size:.72rem;padding:0;margin-inline-start:8px}
+.crow{display:flex;gap:8px;margin-top:10px}
+.crow input{flex:1}
+.crow button{min-width:80px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-fg);font-weight:700}
+.crow button:disabled{opacity:.5}
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="top">
-    <div>
-      <h1>لوحة المتابعة</h1>
-      <p class="sub">مكارم · الكورنيش · المخزن · التوريد</p>
+    <div class="brand">
+      <img class="logo" src="logo.png" alt="" onerror="this.remove()">
+      <div>
+        <h1>لوحة المتابعة</h1>
+        <p class="sub">مكارم · الكورنيش · المخزن · التوريد</p>
+      </div>
     </div>
     <div style="display:flex;gap:8px;align-items:center"><button class="out" id="logout" type="button" hidden>خروج</button><a class="back" href="index.html">← الطلبيات</a></div>
   </div>
@@ -119,8 +137,13 @@ textarea{min-height:80px;resize:vertical}
   </form>
 
   <div id="stockwrap" class="stockbox" hidden>
+    <div class="panel"><h3>المحادثة العامة</h3>
+      <p class="hint">الكل يشوفها: المدير والأماكن الأربعة.</p>
+      <div class="clist" id="clist"></div>
+      <div class="crow"><input id="ctext" placeholder="اكتب رسالة للكل…" autocomplete="off"><button type="button" id="csend">إرسال</button></div>
+    </div>
     <div class="panel"><h3>رسالة لموظف</h3>
-      <p class="hint">بتظهر عنده في شريط أحمر أول ما يفتح التطبيق، وبتوصله إشعار لو منزّل ntfy.</p>
+      <p class="hint">بتظهر عنده في شريط أحمر أول ما يفتح التطبيق، وهو يقدر يرد عليها وردّه بيظهر هنا تحت الرسالة.</p>
       <div class="sf">
         <div class="rng" id="mto"></div>
         <textarea id="mtext" placeholder="اكتب الرسالة…"></textarea>
@@ -130,7 +153,7 @@ textarea{min-height:80px;resize:vertical}
       <div id="mlist" style="margin-top:10px"></div>
     </div>
     <div class="panel"><h3>توريد للمخزن</h3>
-      <p class="hint">سجّل البضاعة اللي بتتوردلل مخزن. بتزود رصيده، والمسحوب بيتخصم لوحده.</p>
+      <p class="hint">سجّل البضاعة اللي بتتورد للمخزن. بتزود رصيده، والمسحوب بيتخصم لوحده.</p>
       <div class="sf">
         <div><label for="sitem">الصنف</label><input id="sitem" list="sitems" placeholder="اكتب أو اختار الصنف" autocomplete="off"><datalist id="sitems"></datalist></div>
         <div class="row2">
@@ -150,6 +173,7 @@ textarea{min-height:80px;resize:vertical}
   <div class="list" id="list"><div class="empty"><b>جاري التحميل…</b></div></div>
   <div class="stockbox" id="ctl" hidden></div>
 </div>
+<div class="toast" id="toast" hidden></div>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -158,6 +182,7 @@ textarea{min-height:80px;resize:vertical}
 <script>
 const PLACES=["مكارم","الكورنيش","المخزن","التوريد"];
 const STORE="المخزن";
+const ADMIN_NAME="المدير";
 const ST={available:"متوفر",unavailable:"غير متوفر",sent:"تم الإرسال"};
 const BASE_ITEMS=["خميرة","زيت أولين","استرتش","سيلفر","كاشير /ص","كاشير /ك","كاتشب جركن","زيت شورتن","خل","زيت 1 لتر","زيت 700 ملل","صابون","بطاطس زنجر","رومي مقلي","شيدر مقلي","بيض","كاتشب ظرف صغير","زبادي","صلصة","صلصة بيتزا","قشطة","كاتشب علب (ظرف كبير)","مشروم","برجر صغير","برجر كبير"];
 const UNITS=["باكو","برميل","بكرة","جركن","كرتونة","زجاجة","سرفيس","طبق","جرام","علبة","قطعة"];
@@ -166,8 +191,9 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ITEM_ID=n=>n.replace(/\//g,"∕").trim();
 const fmt=n=>String(Math.round(n*100)/100);
-let range=7, docs=[], unsubs=[], fs=null, supply=[], mins={}, unitOf={}, slines=[], itemDocs=[], msgsAll=[], mset=new Set(), murgent=false, ctlTab="open";
+let range=7, docs=[], unsubs=[], fs=null, supply=[], mins={}, unitOf={}, slines=[], itemDocs=[], msgsAll=[], chat=[], mset=new Set(), murgent=false, ctlTab="open", firstM=true, firstC=true, toastT=0;
 
+function toast(t){const el=$("toast");el.textContent=t;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>el.hidden=true,5000);try{navigator.vibrate&&navigator.vibrate(120)}catch(e){}}
 function push(topic,title,message,urgent){
   fetch("https://ntfy.sh/",{method:"POST",body:JSON.stringify({topic,title,message,priority:urgent?5:3})}).catch(()=>{});
 }
@@ -180,13 +206,32 @@ function drawItemsList(names){$("sitems").innerHTML=names.map(i=>`<option value=
 drawItemsList(BASE_ITEMS);
 $("sitem").addEventListener("change",()=>{const u=unitOf[$("sitem").value.trim()];if(u)$("sunit").value=u});
 
+/* ===== المحادثة العامة ===== */
+function drawChat(){
+  const el=$("clist");
+  el.innerHTML=chat.slice().reverse().map(m=>`<div class="bub ${m.by===ADMIN_NAME?"me":""}"><b>${esc(m.by)}</b><div>${esc(m.text)}</div><small>${ago(m.createdAt)}<button type="button" class="dlc" data-delchat="${esc(m.id)}">حذف</button></small></div>`).join("")||'<p class="hint">لسه مفيش رسايل.</p>';
+  el.scrollTop=el.scrollHeight;
+}
+async function sendChat(){
+  const t=$("ctext").value.trim();
+  if(!t||!fs)return;
+  $("csend").disabled=true;
+  try{
+    await fs.collection("chat").add({text:t,by:ADMIN_NAME,createdAt:Date.now()});
+    $("ctext").value="";
+    PLACES.forEach(p=>push(NTFY[p],"💬 "+ADMIN_NAME,t,false));
+  }catch(e){alert("تعذر الإرسال")}
+  $("csend").disabled=false;
+}
+$("ctext").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();sendChat()}});
+
 /* ===== الرسائل ===== */
 function drawMsgTo(){
   $("mto").innerHTML=PLACES.map(p=>`<button type="button" class="chip" data-mto="${esc(p)}" aria-pressed="${mset.has(p)}">${esc(p)}</button>`).join("")
     +`<button type="button" class="chip" data-mall>الكل</button>`;
 }
 async function sendMsg(to,text,urgent){
-  await fs.collection("messages").add({to,text,urgent:!!urgent,read:false,createdAt:Date.now(),by:"المدير"});
+  await fs.collection("messages").add({to,text,urgent:!!urgent,read:false,createdAt:Date.now(),by:ADMIN_NAME});
   push(NTFY[to],(urgent?"🔴 عاجل — ":"")+"رسالة من المدير",text,urgent);
 }
 async function doSend(){
@@ -201,7 +246,7 @@ async function doSend(){
   $("msend").disabled=false;
 }
 function drawMsgList(){
-  $("mlist").innerHTML=msgsAll.slice(0,12).map(m=>`<div class="sup"><span><b>${esc(m.to)}</b>${m.urgent?" 🔴":""}: ${esc(m.text)}<br><small class="meta">${m.read?"✓ اتقرأت "+ago(m.readAt||m.createdAt):"لم تُقرأ بعد"} · ${ago(m.createdAt)}</small></span><button type="button" data-delmsg="${esc(m.id)}">حذف</button></div>`).join("")||'<p class="hint">لسه مفيش رسائل.</p>';
+  $("mlist").innerHTML=msgsAll.slice(0,12).map(m=>`<div class="sup"><span><b>${esc(m.to)}</b>${m.urgent?" 🔴":""}: ${esc(m.text)}<br><small class="meta">${m.reply?"":(m.read?"✓ اتقرأت "+ago(m.readAt||m.createdAt)+" · ":"لم تُقرأ بعد · ")}${ago(m.createdAt)}</small>${m.reply?`<div class="rep">↩ ${esc(m.reply)} <small class="meta">${ago(m.replyAt||m.createdAt)}</small></div>`:""}</span><button type="button" data-delmsg="${esc(m.id)}">حذف</button></div>`).join("")||'<p class="hint">لسه مفيش رسائل.</p>';
 }
 
 /* ===== المخزون ===== */
@@ -349,6 +394,8 @@ function exportCsv(){
 document.addEventListener("click",e=>{
   const b=e.target.closest("button");if(!b)return;
   const d=b.dataset;
+  if(b.id==="csend"){sendChat();return}
+  if(d.delchat){if(confirm("تحذف الرسالة دي؟"))fs.doc("chat/"+d.delchat).delete().catch(()=>alert("تعذر الحذف"));return}
   if(d.range!==undefined){range=Number(d.range);drawDash();return}
   if(b.id==="export"){exportCsv();return}
   if(b.id==="sadd"){addSupply();return}
@@ -396,10 +443,10 @@ function showLogin(msg){
   fs=firebase.firestore(app);
   auth.onAuthStateChanged(u=>{
     unsubs.forEach(f=>{try{f()}catch(e){}});unsubs=[];
-    if(!u){docs=[];supply=[];mins={};msgsAll=[];showLogin();return}
+    if(!u){docs=[];supply=[];mins={};msgsAll=[];chat=[];showLogin();return}
     if((u.email||"").toLowerCase()!==ADMIN_EMAIL){auth.signOut();showLogin("الحساب ده غير مسموح له.");return}
     $("login").hidden=true;$("logout").hidden=false;$("stockwrap").hidden=false;$("ctl").hidden=false;
-    drawMsgTo();drawMsgList();
+    drawMsgTo();drawMsgList();drawChat();
     $("list").innerHTML='<div class="empty"><b>جاري التحميل…</b></div>';
     const slow=setTimeout(()=>{$("list").innerHTML='<div class="empty"><b>مش قادر أوصل للبيانات</b>اتأكد من الإنترنت واستنى لحظة.</div>'},10000);
     unsubs.push(fs.collection("requests").orderBy("createdAt","desc").limit(300).onSnapshot(snap=>{
@@ -413,8 +460,31 @@ function showLogin(msg){
     unsubs.push(fs.collection("stockmin").onSnapshot(sn=>{
       mins={};sn.docs.forEach(s=>{const v=s.data();if(v.item)mins[v.item]=v});drawStock();
     },()=>{}));
+    firstM=true;
     unsubs.push(fs.collection("messages").orderBy("createdAt","desc").limit(30).onSnapshot(sn=>{
-      msgsAll=sn.docs.map(s=>({id:s.id,...s.data()}));drawMsgList();
+      msgsAll=sn.docs.map(s=>({id:s.id,...s.data()}));
+      if(!firstM){
+        sn.docChanges().forEach(c=>{
+          if(c.type==="modified"&&!c.doc.metadata.hasPendingWrites){
+            const m=c.doc.data();
+            if(m.reply)toast("رد من "+m.to+": "+m.reply);
+          }
+        });
+      }
+      firstM=false;drawMsgList();
+    },()=>{}));
+    firstC=true;
+    unsubs.push(fs.collection("chat").orderBy("createdAt","desc").limit(100).onSnapshot(sn=>{
+      chat=sn.docs.map(s=>({id:s.id,...s.data()}));
+      if(!firstC){
+        sn.docChanges().forEach(c=>{
+          if(c.type==="added"&&!c.doc.metadata.hasPendingWrites){
+            const m=c.doc.data();
+            if(m.by!==ADMIN_NAME)toast("💬 "+m.by+": "+m.text);
+          }
+        });
+      }
+      firstC=false;drawChat();
     },()=>{}));
     unsubs.push(fs.collection("items").onSnapshot(sn=>{
       itemDocs=sn.docs.map(x=>({id:x.id,...x.data()}));
@@ -433,4 +503,4 @@ function showLogin(msg){
   $("logout").addEventListener("click",()=>auth.signOut());
 })();
 </script>
-</html> 
+</html>
