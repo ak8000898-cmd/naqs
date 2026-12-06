@@ -4,15 +4,39 @@ service cloud.firestore {
     function allowed() {
       return request.auth != null
         && request.auth.token.email in [
-          'makarem@naqs.app', 'corniche@naqs.app', 'store@naqs.app', 'admin@naqs.app'
+          'makarem@naqs.app', 'corniche@naqs.app', 'store@naqs.app', 'supply@naqs.app', 'admin@naqs.app'
         ];
     }
     function isAdmin() {
       return request.auth != null && request.auth.token.email == 'admin@naqs.app';
     }
+    function isSupply() {
+      return request.auth != null && request.auth.token.email == 'supply@naqs.app';
+    }
+    function nameOf() {
+      return request.auth.token.email == 'makarem@naqs.app' ? 'مكارم'
+        : request.auth.token.email == 'corniche@naqs.app' ? 'الكورنيش'
+        : request.auth.token.email == 'store@naqs.app' ? 'المخزن'
+        : request.auth.token.email == 'supply@naqs.app' ? 'التوريد'
+        : 'المدير';
+    }
     match /requests/{id} { allow read, write: if allowed(); }
     match /items/{id}    { allow read, write: if allowed(); }
-    match /supply/{id}   { allow read: if allowed(); allow write: if isAdmin(); }
+    match /supply/{id}   { allow read: if allowed(); allow write: if isAdmin() || isSupply(); }
     match /stockmin/{id} { allow read: if allowed(); allow write: if isAdmin(); }
+    match /messages/{id} {
+      allow read: if allowed();
+      allow create, delete: if isAdmin();
+      allow update: if allowed()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read','readAt','reply','replyAt']);
+    }
+    match /chat/{id} {
+      allow read: if allowed();
+      allow create: if allowed()
+        && request.resource.data.by == nameOf()
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 1000;
+      allow delete: if isAdmin();
+    }
   }
-}
+} 
