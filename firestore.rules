@@ -4,7 +4,7 @@ service cloud.firestore {
     function allowed() {
       return request.auth != null
         && request.auth.token.email in [
-          'makarem@naqs.app', 'corniche@naqs.app', 'store@naqs.app'
+          'makarem@naqs.app', 'corniche@naqs.app', 'store@naqs.app', 'admin@naqs.app'
         ];
     }
     match /requests/{id} { allow read, write: if allowed(); }
