@@ -160,11 +160,11 @@ input,select,textarea{width:100%;background:var(--bg);border:1px solid var(--lin
     </div>
     <div id="suplist" style="margin-top:10px"></div>
   </div>
-  <div class="place" hidden><label for="wanum">رقم واتساب للإرسال عليه</label><input id="wanum" type="tel" inputmode="tel" placeholder="رقم الواتساب"></div>
 
   <button class="newbtn" id="newbtn" type="button">+ طلبية ناقصة جديدة</button>
 
   <form id="form" hidden autocomplete="off">
+    <div><label for="pname">اسمك (مين بيبعت الطلبية)</label><input id="pname" placeholder="مثال: أحمد" autocomplete="off"></div>
     <div>
       <label for="item">الصنف</label>
       <input id="item" list="items" placeholder="اكتب أو اختار الصنف">
@@ -400,7 +400,7 @@ function draw(){
     const foot=own?`<div class="foot">${d.status!=="done"?`<button class="close" data-id="${esc(d.id)}" data-close>تم الاستلام وقفل الطلبية</button>`:""}<button class="del" data-id="${esc(d.id)}" data-del>حذف</button></div>`:"";
     return `<article class="card ${d.status==="done"?"done":""} ${d.urgent&&d.status!=="done"?"urg":""}">
       <div class="head"><h2 class="item">${esc(d.item)}${d.urgent?'<span class="tag">عاجل</span>':""}</h2><span class="qty">${esc(d.qty)} ${esc(d.unit)}</span></div>
-      <div class="meta">من ${esc(d.by)} · ${ago(d.createdAt)}</div>
+      <div class="meta">من ${esc(d.by)}${d.person?" ("+esc(d.person)+")":""} · ${ago(d.createdAt)}</div>
       ${d.note?`<div class="note">${esc(d.note)}</div>`:""}
       <div class="resp">${rows}</div>${btns}<div class="foot"><button class="wa" data-id="${esc(d.id)}" data-wa>ابعت على واتساب</button></div>${foot}</article>`;
   }).join("");
@@ -410,16 +410,13 @@ function drawPend(){$("pending").innerHTML=pend.map((l,i)=>`<div class="pl"><spa
 function curLine(){const it=$("item").value.trim(),q=$("qty").value;if(!it&&!q)return null;if(!it||!(Number(q)>0)){toast("اكمل الصنف والكمية");return false}return {item:it,qty:Number(q),unit:$("unit").value}}
 function sendWA(id){
   const d=docs.find(x=>x.id===id);if(!d)return;
-  let n=$("wanum").value.replace(/\D/g,"");
-  if(n.startsWith("00"))n=n.slice(2);
-  if(n.startsWith("0"))n="20"+n.slice(1);
-  if(n.length<11){toast("اكتب رقم الواتساب الأول");$("wanum").focus();return}
-  try{localStorage.setItem("wanum",$("wanum").value)}catch(e){}
   const lines=[(d.urgent?"🔴 عاجل — ":"")+"طلبية ناقصة","الصنف: "+d.item,"الكمية: "+d.qty+" "+d.unit,"من: "+d.by,"مطلوب من: "+(d.targets||[]).join("، ")];
   if(d.note)lines.push("ملاحظة: "+d.note);
-  window.open("https://wa.me/"+n+"?text="+encodeURIComponent(lines.join("\n")),"_blank");
+  window.open("https://wa.me/?text="+encodeURIComponent(lines.join("\n")),"_blank");
 }
-try{$("wanum").value=localStorage.getItem("wanum")||""}catch(e){}
+try{localStorage.removeItem("wanum")}catch(e){}
+const getName=()=>{try{return localStorage.getItem("pname")||""}catch(e){return""}};
+$("pname").value=getName();
 
 document.addEventListener("click",async e=>{
   const b=e.target.closest("button");if(!b)return;
@@ -432,7 +429,7 @@ document.addEventListener("click",async e=>{
   if(b.id==="urgent"){b.setAttribute("aria-pressed",String(b.getAttribute("aria-pressed")!=="true"));return}
   if(b.id==="addline"){const c=curLine();if(c===false)return;if(!c){toast("اكتب صنف وكمية");return}pend.push(c);if(db&&db.saveItem)db.saveItem(c.item,c.unit).catch(()=>{});$("item").value="";$("qty").value="";drawPend();$("item").focus();return}
   if(b.dataset.rm!==undefined){pend.splice(Number(b.dataset.rm),1);drawPend();return}
-  if(b.id==="cancel"){$("form").hidden=true;$("form").reset();pend=[];drawPend();return}
+  if(b.id==="cancel"){$("form").hidden=true;$("form").reset();$("pname").value=getName();pend=[];drawPend();return}
   if("wa" in b.dataset){sendWA(b.dataset.id);return}
   if(b.id==="smore"){moreSupply();return}
   if(b.id==="sadd"){addSupply();return}
@@ -451,7 +448,7 @@ document.addEventListener("click",async e=>{
     if(!(q>0))return;
     const line={item:b.dataset.reorder,qty:q,unit:b.dataset.runit},SUP=roleName("supply");
     try{
-      await fs.collection("requests").add({...line,targets:[SUP],note:"نقص في المخزن",urgent:false,by:me,createdAt:Date.now(),status:"open",resp:{}});
+      await fs.collection("requests").add({...line,targets:[SUP],note:"نقص في المخزن",urgent:false,by:me,person:getName(),createdAt:Date.now(),status:"open",resp:{}});
       notifyPhone({lines:[line],targets:[SUP],note:"نقص في المخزن",urgent:false,by:me});
       toast("تم الطلب من التوريد");
     }catch(err){toast("تعذر الإرسال")}
@@ -468,6 +465,9 @@ $("form").addEventListener("submit",async e=>{
   e.preventDefault();
   if(!ready()){return}
   if(!targets.size){toast("اختار مطلوب من مين");return}
+  const person=$("pname").value.trim();
+  if(!person){toast("اكتب اسمك");$("pname").focus();return}
+  try{localStorage.setItem("pname",person)}catch(e){}
   const c=curLine();if(c===false)return;
   const lines=pend.slice();if(c)lines.push(c);
   if(!lines.length){toast("اكتب صنف وكمية");return}
@@ -475,10 +475,10 @@ $("form").addEventListener("submit",async e=>{
   try{
     const note=$("note").value.trim(),urgent=$("urgent").getAttribute("aria-pressed")==="true",tg=[...targets],now=Date.now();
     lines.forEach(l=>{db.saveItem&&db.saveItem(l.item,l.unit).catch(()=>{})});
-    await Promise.all(lines.map(l=>db.collection("requests").add({item:l.item,qty:l.qty,unit:l.unit,targets:tg,note,urgent,by:me,createdAt:now,status:"open",resp:{}})));
+    await Promise.all(lines.map(l=>db.collection("requests").add({item:l.item,qty:l.qty,unit:l.unit,targets:tg,note,urgent,by:me,person,createdAt:now,status:"open",resp:{}})));
     notifyPhone({lines,targets:tg,note,urgent,by:me});
     pend=[];drawPend();
-    $("form").reset();$("urgent").setAttribute("aria-pressed","false");$("form").hidden=true;toast(lines.length>1?"تم إرسال "+lines.length+" أصناف":"تم إرسال الطلبية");
+    $("form").reset();$("pname").value=getName();$("urgent").setAttribute("aria-pressed","false");$("form").hidden=true;toast(lines.length>1?"تم إرسال "+lines.length+" أصناف":"تم إرسال الطلبية");
   }catch(err){toast("تعذر الإرسال، حاول تاني")}
   btn.disabled=false;
 });
@@ -486,7 +486,7 @@ $("form").addEventListener("submit",async e=>{
 refreshNew();setTitle();draw();
 
 function showLogin(msg){
-  $("wanum").parentElement.hidden=true;$("login").hidden=false;$("placebox").hidden=true;$("newbtn").hidden=true;
+  $("login").hidden=false;$("placebox").hidden=true;$("newbtn").hidden=true;
   $("supbox").hidden=true;$("stockpanel").hidden=true;$("msgs").innerHTML="";$("chatbox").hidden=true;$("list").hidden=false;
   me="";ME={};supply=[];mins={};msgs=[];chat=[];USERS=[];drawLogin();
   $("list").innerHTML='<div class="empty"><b>سجّل الدخول</b>اختار مكانك وادخل كلمة المرور.</div>';$("stats").innerHTML="";$("cChat").textContent="";
