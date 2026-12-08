@@ -1,42 +1,67 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function allowed() {
-      return request.auth != null
-        && request.auth.token.email in [
-          'makarem@naqs.app', 'corniche@naqs.app', 'store@naqs.app', 'supply@naqs.app', 'admin@naqs.app'
-        ];
-    }
+
+    // ملف الحساب في users (لو موجود). لو مش موجود بنرجع للحسابات القديمة الأربعة.
+    function P() { return /databases/$(database)/documents/users/$(request.auth.token.email); }
+    function has() { return exists(P()); }
+    function em() { return request.auth.token.email; }
+    function legacy() { return em() in ['makarem@naqs.app', 'corniche@naqs.app', 'store@naqs.app', 'supply@naqs.app']; }
+
+    // مدير النظام الأساسي ثابت هنا عشان محدش يقفل على نفسه.
     function isAdmin() {
-      return request.auth != null && request.auth.token.email == 'admin@naqs.app';
+      return request.auth != null && (em() == 'admin@naqs.app'
+        || (has() && get(P()).data.active == true && get(P()).data.role == 'admin'));
+    }
+    function allowed() {
+      return request.auth != null && (isAdmin()
+        || (has() ? get(P()).data.active == true : legacy()));
     }
     function isSupply() {
-      return request.auth != null && request.auth.token.email == 'supply@naqs.app';
+      return allowed() && (has() ? get(P()).data.role == 'supply' : em() == 'supply@naqs.app');
     }
-    function nameOf() {
-      return request.auth.token.email == 'makarem@naqs.app' ? 'مكارم'
-        : request.auth.token.email == 'corniche@naqs.app' ? 'الكورنيش'
-        : request.auth.token.email == 'store@naqs.app' ? 'المخزن'
-        : request.auth.token.email == 'supply@naqs.app' ? 'التوريد'
+    function myName() {
+      return has() ? get(P()).data.name
+        : em() == 'makarem@naqs.app' ? 'مكارم'
+        : em() == 'corniche@naqs.app' ? 'الكورنيش'
+        : em() == 'store@naqs.app' ? 'المخزن'
+        : em() == 'supply@naqs.app' ? 'التوريد'
         : 'المدير';
     }
+
+    // أسماء الأماكن للدخول (أسماء وإيميلات بس، من غير أي أسرار)
+    match /places/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // الحسابات: الاسم والنوع والصلاحيات وقناة الإشعارات
+    match /users/{id} {
+      allow read: if request.auth != null && (request.auth.token.email == id || allowed());
+      allow write: if isAdmin();
+    }
+
     match /requests/{id} { allow read, write: if allowed(); }
     match /items/{id}    { allow read, write: if allowed(); }
     match /supply/{id}   { allow read: if allowed(); allow write: if isAdmin() || isSupply(); }
     match /stockmin/{id} { allow read: if allowed(); allow write: if isAdmin(); }
+
     match /messages/{id} {
       allow read: if allowed();
       allow create, delete: if isAdmin();
       allow update: if allowed()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read','readAt','reply','replyAt']);
     }
+
     match /chat/{id} {
       allow read: if allowed();
       allow create: if allowed()
-        && request.resource.data.by == nameOf()
+        && request.resource.data.by == myName()
         && request.resource.data.text is string
         && request.resource.data.text.size() <= 1000;
       allow delete: if isAdmin();
     }
   }
-} 
+}
+
+ 
