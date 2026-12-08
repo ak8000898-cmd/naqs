@@ -372,6 +372,7 @@ function drawDash(){
   const openU=docs.filter(d=>d.status!=="done"&&d.urgent).length;
   const late=docs.filter(d=>d.status!=="done"&&now-d.createdAt>4*36e5).map(d=>({d,w:(d.targets||[]).filter(p=>!(d.resp||{})[p])})).filter(x=>x.w.length).sort((a,b)=>a.d.createdAt-b.d.createdAt);
   const rate=D.tg?Math.round(D.rp/D.tg*100):0;
+  const ppl={};rs.forEach(d=>{if(d.person){const k=d.by+" - "+d.person;ppl[k]=(ppl[k]||0)+1}});
   const days=Math.min(range||14,14),buckets=[];
   for(let i=days-1;i>=0;i--){const dt=new Date(now-i*864e5);buckets.push({k:dt.toDateString(),l:dt.toLocaleDateString("ar-EG",{day:"numeric"}),n:0})}
   rs.forEach(d=>{const b=buckets.find(x=>x.k===new Date(d.createdAt).toDateString());if(b)b.n++});
@@ -396,6 +397,7 @@ function drawDash(){
   <div class="panel"><h3>أكثر الأصناف نقصًا</h3>${bars(D.items,8)}</div>
   <div class="panel"><h3>أصناف قيل عنها "غير متوفر"</h3><p class="hint">أصناف تحتاج شراء أو توريد.</p>${bars(D.unav,6,"u")}</div>
   <div class="panel"><h3>أداء الأماكن</h3><div class="tblw"><table><thead><tr><th>المكان</th><th>طلب</th><th>وُجّه له</th><th>الرد</th><th>زمن الرد</th><th>بدون رد</th><th>غير متوفر</th></tr></thead><tbody>${rows}</tbody></table></div></div>
+  <div class="panel"><h3>الطلبيات حسب الشخص</h3><p class="hint">اللي كتب اسمه وقت إرسال الطلبية.</p>${bars(ppl,8)}</div>
   <div class="panel"><h3>طلبيات متأخرة</h3>${late.length?late.slice(0,8).map(x=>`<div class="late"><span>${esc(x.d.item)} · ${esc(x.d.qty)} ${esc(x.d.unit)}<br><small class="meta">بانتظار: ${x.w.map(esc).join("، ")}</small><br><button type="button" class="chip" data-remind="${esc(x.d.id)}">ذكّرهم</button></span><em>${dur(now-x.d.createdAt)}</em></div>`).join(""):'<p class="hint">لا توجد طلبيات متأخرة.</p>'}</div>
   <button class="exp" id="export" type="button">تصدير الطلبيات (CSV لـ Excel)</button>`;
 }
@@ -405,7 +407,7 @@ function drawControl(){
   const cards=list.map(d=>{
     const t=d.targets||[],r=d.resp||{};
     return `<div class="cr"><b>${esc(d.item)} · ${esc(d.qty)} ${esc(d.unit)}${d.urgent?" 🔴":""}</b>
-      <div class="meta">من ${esc(d.by)} ← ${t.map(esc).join("، ")} · ${ago(d.createdAt)}</div>
+      <div class="meta">من ${esc(d.by)}${d.person?" ("+esc(d.person)+")":""} ← ${t.map(esc).join("، ")} · ${ago(d.createdAt)}</div>
       <div class="meta">${t.map(p=>esc(p)+": "+(r[p]?ST[r[p].s]:"لم يرد")).join(" · ")}</div>
       ${d.note?`<div class="meta">${esc(d.note)}</div>`:""}
       <div class="foot2">${d.status!=="done"?`<button type="button" data-aclose="${esc(d.id)}">قفل</button>`:`<button type="button" data-areopen="${esc(d.id)}">إعادة فتح</button>`}<button type="button" class="dl" data-adel="${esc(d.id)}">حذف</button></div></div>`;
@@ -418,8 +420,8 @@ function drawControl(){
 function exportCsv(){
   const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
   const f=t=>t?new Date(t).toLocaleString("ar-EG"):"";
-  const rows=[["الصنف","الكمية","الوحدة","من","مطلوب من","عاجل","الحالة","وقت الطلب","الردود"]];
-  docs.forEach(d=>rows.push([d.item,d.qty,d.unit,d.by,(d.targets||[]).join(" / "),d.urgent?"نعم":"لا",d.status==="done"?"تمت":"مفتوحة",f(d.createdAt),Object.entries(d.resp||{}).map(([p,r])=>p+": "+ST[r.s]).join(" | ")]));
+  const rows=[["الصنف","الكمية","الوحدة","من","الشخص","مطلوب من","عاجل","الحالة","وقت الطلب","الردود"]];
+  docs.forEach(d=>rows.push([d.item,d.qty,d.unit,d.by,d.person||"",(d.targets||[]).join(" / "),d.urgent?"نعم":"لا",d.status==="done"?"تمت":"مفتوحة",f(d.createdAt),Object.entries(d.resp||{}).map(([p,r])=>p+": "+ST[r.s]).join(" | ")]));
   const blob=new Blob(["\ufeff"+rows.map(r=>r.map(q).join(",")).join("\n")],{type:"text/csv;charset=utf-8"});
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="talabat-naqs.csv";document.body.appendChild(a);a.click();a.remove();
 }
