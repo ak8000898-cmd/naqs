@@ -493,7 +493,6 @@ function showLogin(msg){
   if(msg){$("lerr").textContent=msg;$("lerr").hidden=false}
 }
 function start(){
-  $("wanum").parentElement.hidden=false;
   $("login").hidden=true;$("placebox").hidden=false;$("lerr").hidden=true;
   $("newbtn").hidden=!(ME.targets||[]).length;
   $("supbox").hidden=ME.role!=="supply";
