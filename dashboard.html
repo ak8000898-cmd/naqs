@@ -138,9 +138,10 @@ textarea{min-height:80px;resize:vertical}
 
   <div id="p2" class="stockbox" hidden>
     <div class="panel"><h3>المحادثة العامة</h3>
-      <p class="hint">الكل يشوفها: المدير وكل الأماكن.</p>
+      <p class="hint">المدير يشوف كل المحادثات، وكل مكان يشوف اللي اتبعتله بس.</p>
       <div class="clist" id="clist"></div>
-      <div class="crow"><input id="ctext" placeholder="اكتب رسالة للكل…" autocomplete="off"><button type="button" id="csend">إرسال</button></div>
+      <div class="meta" style="margin:8px 0 4px">رسالة إلى:</div><div class="rng" id="caud"></div>
+      <div class="crow"><input id="ctext" placeholder="اكتب رسالتك…" autocomplete="off"><button type="button" id="csend">إرسال</button></div>
     </div>
     <div class="panel"><h3>رسالة لموظف</h3>
       <p class="hint">بتظهر عنده في شريط أحمر أول ما يفتح التطبيق، وهو يقدر يرد عليها وردّه بيظهر هنا تحت الرسالة.</p>
@@ -157,8 +158,8 @@ textarea{min-height:80px;resize:vertical}
       <div class="sf">
         <div><label for="sitem">الصنف</label><input id="sitem" list="sitems" placeholder="اكتب أو اختار الصنف" autocomplete="off"><datalist id="sitems"></datalist></div>
         <div class="row2">
-          <div><label for="sqty">الكمية</label><input id="sqty" type="number" inputmode="decimal" min="0" step="any"></div>
-          <div><label for="sunit">الوحدة</label><select id="sunit"></select></div>
+          <div style="grid-column:1/-1"><label for="sqty">الكمية</label><input id="sqty" type="number" inputmode="decimal" min="0" step="any"></div>
+          <div hidden><select id="sunit"></select></div>
         </div>
         <div id="spendbox"></div>
         <div class="row2">
@@ -204,13 +205,20 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const ITEM_ID=n=>n.replace(/\//g,"∕").trim();
 const fmt=n=>String(Math.round(n*100)/100);
 const ADMIN_EMAIL="admin@"+EMAIL_DOMAIN;
-let ADMIN_NAME="المدير";
+let ADMIN_NAME="المدير", caud=new Set(), caudInit=false, MYEM="";
 let range=7, docs=[], unsubs=[], fs=null, supply=[], mins={}, unitOf={}, slines=[], itemDocs=[], msgsAll=[], chat=[], mset=new Set(), murgent=false, ctlTab="open", firstM=true, firstC=true, toastT=0, USERS=[], edit=null, atg=new Set(), vt="1", auth2=null;
 
 const activeUsers=()=>USERS.filter(u=>u.active!==false);
 const places=()=>{const l=activeUsers().filter(u=>u.role!=="admin").sort((a,b)=>(a.order||0)-(b.order||0)).map(u=>u.name);return l.length?l:LEG_NAMES};
 const roleName=r=>(activeUsers().find(u=>u.role===r)||{}).name||(r==="store"?"المخزن":"التوريد");
 const topicOf=n=>{const u=activeUsers().find(x=>x.name===n);return (u&&u.topic)||LTOP[n]};
+const emailOfName=n=>{const u=activeUsers().find(x=>x.name===n);if(u)return u.id;const s=Object.keys(LEGACY).find(k=>LEGACY[k].name===n);return s?s+"@"+EMAIL_DOMAIN:null};
+function drawCaud(){
+  const o=places();
+  caud=new Set([...caud].filter(x=>o.includes(x)));
+  if(!caudInit&&o.length){o.forEach(x=>caud.add(x));caudInit=true}
+  $("caud").innerHTML=o.map(n=>`<button type="button" class="chip" data-caud="${esc(n)}" aria-pressed="${caud.has(n)}">${esc(n)}</button>`).join("");
+}
 const rnd=()=>{const a=new Uint8Array(10);crypto.getRandomValues(a);return "kamouna-"+[...a].map(x=>(x%36).toString(36)).join("")};
 
 function toast(t){const el=$("toast");el.textContent=t;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>el.hidden=true,5000);try{navigator.vibrate&&navigator.vibrate(120)}catch(e){}}
@@ -229,7 +237,7 @@ function showTab(n){
   window.scrollTo(0,0);
 }
 
-$("sunit").innerHTML=UNITS.map(u=>`<option>${esc(u)}</option>`).join("");
+$("sunit").innerHTML='<option value=""></option>';
 function drawItemsList(names){$("sitems").innerHTML=names.map(i=>`<option value="${esc(i)}">`).join("")}
 drawItemsList(BASE_ITEMS);
 $("sitem").addEventListener("change",()=>{const u=unitOf[$("sitem").value.trim()];if(u)$("sunit").value=u});
@@ -237,7 +245,7 @@ $("sitem").addEventListener("change",()=>{const u=unitOf[$("sitem").value.trim()
 /* ===== المحادثة العامة ===== */
 function drawChat(){
   const el=$("clist");
-  el.innerHTML=chat.slice().reverse().map(m=>`<div class="bub ${m.by===ADMIN_NAME?"me":""}"><b>${esc(m.by)}</b><div>${esc(m.text)}</div><small>${ago(m.createdAt)}<button type="button" class="dlc" data-delchat="${esc(m.id)}">حذف</button></small></div>`).join("")||'<p class="hint">لسه مفيش رسايل.</p>';
+  el.innerHTML=chat.slice().reverse().map(m=>`<div class="bub ${m.by===ADMIN_NAME?"me":""}"><b>${esc(m.by)}${m.person?" ("+esc(m.person)+")":""}</b><div>${esc(m.text)}</div><small>${ago(m.createdAt)}${m.to?" · إلى "+m.to.map(esc).join("، "):""}<button type="button" class="dlc" data-delchat="${esc(m.id)}">حذف</button></small></div>`).join("")||'<p class="hint">لسه مفيش رسايل.</p>';
   el.scrollTop=el.scrollHeight;
 }
 async function sendChat(){
@@ -245,9 +253,11 @@ async function sendChat(){
   if(!t||!fs)return;
   $("csend").disabled=true;
   try{
-    await fs.collection("chat").add({text:t,by:ADMIN_NAME,createdAt:Date.now()});
+    if(!caud.size){alert("اختار مين يستلم الرسالة");$("csend").disabled=false;return}
+    const to=[...caud],members=[MYEM,...to.map(emailOfName).filter(Boolean)];
+    await fs.collection("chat").add({text:t,by:ADMIN_NAME,to,members,createdAt:Date.now()});
     $("ctext").value="";
-    places().forEach(p=>push(topicOf(p),"💬 "+ADMIN_NAME,t,false));
+    to.forEach(p=>push(topicOf(p),"💬 "+ADMIN_NAME,t,false));
   }catch(e){alert("تعذر الإرسال")}
   $("csend").disabled=false;
 }
@@ -255,6 +265,7 @@ $("ctext").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault()
 
 /* ===== الرسائل ===== */
 function drawMsgTo(){
+  drawCaud();
   $("mto").innerHTML=places().map(p=>`<button type="button" class="chip" data-mto="${esc(p)}" aria-pressed="${mset.has(p)}">${esc(p)}</button>`).join("")
     +`<button type="button" class="chip" data-mall>الكل</button>`;
 }
@@ -280,7 +291,7 @@ function drawMsgList(){
 /* ===== المخزون ===== */
 function stockRows(){
   const STORE=roleName("store");
-  const key=(i,u)=>i+"|"+u, m={};
+  const key=(i,u)=>i, m={};
   supply.forEach(s=>{
     const k=key(s.item,s.unit);
     const x=m[k]||(m[k]={item:s.item,unit:s.unit,in:0,out:0,first:Infinity});
@@ -408,7 +419,7 @@ function drawControl(){
     const t=d.targets||[],r=d.resp||{};
     return `<div class="cr"><b>${esc(d.item)} · ${esc(d.qty)} ${esc(d.unit)}${d.urgent?" 🔴":""}</b>
       <div class="meta">من ${esc(d.by)}${d.person?" ("+esc(d.person)+")":""} ← ${t.map(esc).join("، ")} · ${ago(d.createdAt)}</div>
-      <div class="meta">${t.map(p=>esc(p)+": "+(r[p]?ST[r[p].s]:"لم يرد")).join(" · ")}</div>
+      <div class="meta">${t.map(p=>esc(p)+": "+(r[p]?ST[r[p].s]+(r[p].p?" ("+esc(r[p].p)+")":""):"لم يرد")).join(" · ")}</div>
       ${d.note?`<div class="meta">${esc(d.note)}</div>`:""}
       <div class="foot2">${d.status!=="done"?`<button type="button" data-aclose="${esc(d.id)}">قفل</button>`:`<button type="button" data-areopen="${esc(d.id)}">إعادة فتح</button>`}<button type="button" class="dl" data-adel="${esc(d.id)}">حذف</button></div></div>`;
   }).join("")||'<p class="hint">مفيش طلبيات.</p>';
@@ -421,7 +432,7 @@ function exportCsv(){
   const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
   const f=t=>t?new Date(t).toLocaleString("ar-EG"):"";
   const rows=[["الصنف","الكمية","الوحدة","من","الشخص","مطلوب من","عاجل","الحالة","وقت الطلب","الردود"]];
-  docs.forEach(d=>rows.push([d.item,d.qty,d.unit,d.by,d.person||"",(d.targets||[]).join(" / "),d.urgent?"نعم":"لا",d.status==="done"?"تمت":"مفتوحة",f(d.createdAt),Object.entries(d.resp||{}).map(([p,r])=>p+": "+ST[r.s]).join(" | ")]));
+  docs.forEach(d=>rows.push([d.item,d.qty,d.unit,d.by,d.person||"",(d.targets||[]).join(" / "),d.urgent?"نعم":"لا",d.status==="done"?"تمت":"مفتوحة",f(d.createdAt),Object.entries(d.resp||{}).map(([p,r])=>p+": "+ST[r.s]+(r.p?" ("+r.p+")":"")).join(" | ")]));
   const blob=new Blob(["\ufeff"+rows.map(r=>r.map(q).join(",")).join("\n")],{type:"text/csv;charset=utf-8"});
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="talabat-naqs.csv";document.body.appendChild(a);a.click();a.remove();
 }
@@ -534,6 +545,7 @@ document.addEventListener("click",e=>{
   const d=b.dataset;
   if(d.vtab){showTab(d.vtab);return}
   if(b.id==="csend"){sendChat();return}
+  if(d.caud){caud.has(d.caud)?caud.delete(d.caud):caud.add(d.caud);drawCaud();return}
   if(d.delchat){if(confirm("تحذف الرسالة دي؟"))fs.doc("chat/"+d.delchat).delete().catch(()=>alert("تعذر الحذف"));return}
   if(d.range!==undefined){range=Number(d.range);drawDash();return}
   if(b.id==="export"){exportCsv();return}
@@ -597,7 +609,7 @@ function showLogin(msg){
     try{const s=await fs.doc("users/"+em).get();if(s.exists)prof=s.data()}catch(e){}
     const ok=em===ADMIN_EMAIL||(prof&&prof.active!==false&&prof.role==="admin");
     if(!ok){auth.signOut();showLogin("الحساب ده غير مسموح له.");return}
-    ADMIN_NAME=(prof&&prof.name)||"المدير";
+    ADMIN_NAME=(prof&&prof.name)||"المدير";MYEM=em;
     $("login").hidden=true;$("logout").hidden=false;$("vtabs").hidden=false;showTab(vt);
     drawMsgTo();drawMsgList();drawChat();resetAcct();
     $("list").innerHTML='<div class="empty"><b>جاري التحميل…</b></div>';
