@@ -408,9 +408,9 @@ function draw(){
     const isTarget=t.includes(me), mine=resp[me]?.s;
     const btns=(isTarget&&d.status!=="done"&&ready())?`<div class="mine">${Object.keys(ST).map(k=>`<button class="${k}" data-id="${esc(d.id)}" data-resp="${k}" aria-pressed="${mine===k}">${ST[k]}</button>`).join("")}</div>`:"";
     const own=d.by===me&&ready();
-    const foot=own?`<div class="foot">${d.status!=="done"?`<button class="close" data-id="${esc(d.id)}" data-close>تم الاستلام وقفل الطلبية</button>`:""}<button class="del" data-id="${esc(d.id)}" data-del>حذف</button></div>`:"";
+    const foot=own?`<div class="foot">${d.status!=="done"?`<button class="close" data-id="${esc(d.id)}" data-close>تم الاستلام وقفل الطلبية</button>`:`<button class="del" data-id="${esc(d.id)}" data-notrcv>لم أستلم</button>`}<button class="del" data-id="${esc(d.id)}" data-del>حذف</button></div>`:"";
     return `<article class="card ${d.status==="done"?"done":""} ${d.urgent&&d.status!=="done"?"urg":""}">
-      <div class="head"><h2 class="item">${esc(d.item)}${d.urgent?'<span class="tag">عاجل</span>':""}</h2><span class="qty">${esc(d.qty)} ${esc(d.unit)}</span></div>
+      <div class="head"><h2 class="item">${esc(d.item)}${d.urgent?'<span class="tag">عاجل</span>':""}${d.notRcv?'<span class="tag">لم يُستلم</span>':""}</h2><span class="qty">${esc(d.qty)} ${esc(d.unit)}</span></div>
       <div class="meta">من ${esc(d.by)}${d.person?" ("+esc(d.person)+")":""} · ${ago(d.createdAt)}</div>
       ${d.note?`<div class="note">${esc(d.note)}</div>`:""}
       <div class="resp">${rows}</div>${btns}<div class="foot"><button class="wa" data-id="${esc(d.id)}" data-wa>ابعت على واتساب</button></div>${foot}</article>`;
@@ -468,8 +468,28 @@ document.addEventListener("click",async e=>{
     return;
   }
   try{
-    if(b.dataset.resp){const p=ensureName();if(!p)return;await db.doc("requests/"+b.dataset.id).update({resp:{[me]:{s:b.dataset.resp,t:Date.now(),p}}})}
+    if(b.dataset.resp){
+      const p=ensureName();if(!p)return;
+      const d0=docs.find(x=>x.id===b.dataset.id),s=b.dataset.resp;
+      const upd={resp:{[me]:{s,t:Date.now(),p}}};let fin=false;
+      if(d0){
+        const rs={...(d0.resp||{}),[me]:{s}};
+        fin=(d0.targets||[]).every(t=>rs[t]&&(rs[t].s==="sent"||rs[t].s==="unavailable"));
+        if(fin){upd.status="done";upd.doneAt=Date.now()}
+        if(d0.notRcv)upd.notRcv=false;
+      }
+      await db.doc("requests/"+b.dataset.id).update(upd);
+      if(d0&&s==="sent")push(topicOf(d0.by),"تم الإرسال",d0.item+" — من "+me+" ("+p+")",false);
+      if(fin)toast("تم الإرسال وقفلت الطلبية");
+    }
     else if("close" in b.dataset){await db.doc("requests/"+b.dataset.id).update({status:"done",doneAt:Date.now()});toast("تم قفل الطلبية")}
+    else if("notrcv" in b.dataset){
+      if(!confirm("مستلمتش الطلبية؟ هترجع مفتوحة وهنبلّغ اللي بعتها."))return;
+      const d1=docs.find(x=>x.id===b.dataset.id);
+      await db.doc("requests/"+b.dataset.id).update({status:"open",notRcv:true});
+      if(d1)(d1.targets||[]).forEach(t=>push(topicOf(t),"⚠️ طلبية لم تُستلم",d1.item+" — من "+me,true));
+      toast("اتبلّغوا إن الطلبية ماوصلتش");
+    }
     else if("del" in b.dataset){await db.doc("requests/"+b.dataset.id).delete();toast("تم الحذف")}
   }catch(err){toast("تعذر الحفظ، حاول تاني")}
 });
