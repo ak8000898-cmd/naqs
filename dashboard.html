@@ -87,6 +87,7 @@ textarea{min-height:80px;resize:vertical}
 #spendbox .sup{background:var(--ok-bg);color:var(--ok);border-radius:10px;padding:8px 12px;margin-bottom:6px;border:0;font-weight:600}
 .cr{padding:10px 0;border-bottom:1px solid var(--line)}
 .cr:last-child{border:0}
+.it2{margin-top:6px;padding-top:6px;border-top:1px dashed var(--line)}
 .foot2{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
 .foot2 button{min-height:38px;border-radius:10px;border:1px solid var(--line);background:var(--surface);padding:0 14px;font-weight:600}
 .foot2 .dl{color:var(--no)}
@@ -206,7 +207,7 @@ const ITEM_ID=n=>n.replace(/\//g,"∕").trim();
 const fmt=n=>String(Math.round(n*100)/100);
 const ADMIN_EMAIL="admin@"+EMAIL_DOMAIN;
 let ADMIN_NAME="المدير", caud=new Set(), caudInit=false, MYEM="";
-let range=7, docs=[], unsubs=[], fs=null, supply=[], mins={}, unitOf={}, slines=[], itemDocs=[], msgsAll=[], chat=[], mset=new Set(), murgent=false, ctlTab="open", firstM=true, firstC=true, toastT=0, USERS=[], edit=null, atg=new Set(), vt="1", auth2=null;
+let range=7, docs=[], unsubs=[], fs=null, supply=[], mins={}, unitOf={}, slines=[], itemDocs=[], msgsAll=[], chat=[], mset=new Set(), murgent=false, ctlTab="open", firstM=true, firstC=true, toastT=0, USERS=[], edit=null, atg=new Set(), vt="1", auth2=null, GROUPS={};
 
 const activeUsers=()=>USERS.filter(u=>u.active!==false);
 const places=()=>{const l=activeUsers().filter(u=>u.role!=="admin").sort((a,b)=>(a.order||0)-(b.order||0)).map(u=>u.name);return l.length?l:LEG_NAMES};
@@ -231,8 +232,21 @@ function push(topic,title,message,urgent){
   fetch("https://ntfy.sh/",{method:"POST",body:JSON.stringify({topic,title,message,priority:urgent?5:3})}).catch(()=>{});
 }
 function ago(ts){const m=Math.round((Date.now()-ts)/60000);if(m<1)return"الآن";if(m<60)return`من ${m} دقيقة`;const h=Math.round(m/60);if(h<24)return`من ${h} ساعة`;return new Date(ts).toLocaleDateString("ar-EG",{day:"numeric",month:"short"})}
+function fullDate(ts){const d=new Date(ts);return d.toLocaleDateString("ar-EG",{weekday:"long",day:"numeric",month:"long",year:"numeric"})+" · "+d.toLocaleTimeString("ar-EG",{hour:"numeric",minute:"2-digit"})}
+function shortDT(ts){const d=new Date(ts);return d.toLocaleDateString("ar-EG",{day:"numeric",month:"short"})+" · "+d.toLocaleTimeString("ar-EG",{hour:"numeric",minute:"2-digit"})}
 function dur(ms){const m=Math.round(ms/60000);if(m<60)return m+" د";const h=m/60;return h<24?(Math.round(h*10)/10)+" س":(Math.round(h/24*10)/10)+" يوم"}
 function bars(o,n,cls){const e=Object.entries(o).sort((a,b)=>b[1]-a[1]).slice(0,n);if(!e.length)return'<p class="hint">لا توجد بيانات بعد.</p>';const mx=e[0][1];return e.map(([k,v])=>`<div class="brow ${cls||""}"><span class="l" title="${esc(k)}">${esc(k)}</span><span class="t"><i style="width:${Math.max(4,v/mx*100)}%"></i></span><b>${v}</b></div>`).join("")}
+
+/* تجميع الطلبيات اللي اتبعتت مع بعض */
+function groupDocs(list){
+  const m=new Map();
+  list.forEach(d=>{
+    const k=[d.by,d.createdAt,(d.targets||[]).slice().sort().join(",")].join("|");
+    if(!m.has(k))m.set(k,[]);
+    m.get(k).push(d);
+  });
+  return [...m.entries()].map(([k,items])=>({k,items}));
+}
 
 function showTab(n){
   vt=n;
@@ -249,7 +263,7 @@ $("sitem").addEventListener("change",()=>{const u=unitOf[$("sitem").value.trim()
 /* ===== المحادثة العامة ===== */
 function drawChat(){
   const el=$("clist");
-  el.innerHTML=chat.slice().reverse().map(m=>`<div class="bub ${m.by===ADMIN_NAME?"me":""}"><b>${esc(m.by)}${m.person?" ("+esc(m.person)+")":""}</b><div>${esc(m.text)}</div><small>${ago(m.createdAt)}${m.to?" · إلى "+m.to.map(esc).join("، "):""}<button type="button" class="dlc" data-delchat="${esc(m.id)}">حذف</button></small></div>`).join("")||'<p class="hint">لسه مفيش رسايل.</p>';
+  el.innerHTML=chat.slice().reverse().map(m=>`<div class="bub ${m.by===ADMIN_NAME?"me":""}"><b>${esc(m.by)}${m.person?" ("+esc(m.person)+")":""}</b><div>${esc(m.text)}</div><small>${shortDT(m.createdAt)}${m.to?" · إلى "+m.to.map(esc).join("، "):""}<button type="button" class="dlc" data-delchat="${esc(m.id)}">حذف</button></small></div>`).join("")||'<p class="hint">لسه مفيش رسايل.</p>';
   el.scrollTop=el.scrollHeight;
 }
 async function sendChat(){
@@ -289,7 +303,7 @@ async function doSend(){
   $("msend").disabled=false;
 }
 function drawMsgList(){
-  $("mlist").innerHTML=msgsAll.slice(0,12).map(m=>`<div class="sup"><span><b>${esc(m.to)}</b>${m.urgent?" 🔴":""}: ${esc(m.text)}<br><small class="meta">${m.reply?"":(m.read?"✓ اتقرأت "+ago(m.readAt||m.createdAt)+" · ":"لم تُقرأ بعد · ")}${ago(m.createdAt)}</small>${m.reply?`<div class="rep">↩ ${esc(m.reply)} <small class="meta">${ago(m.replyAt||m.createdAt)}</small></div>`:""}</span><button type="button" data-delmsg="${esc(m.id)}">حذف</button></div>`).join("")||'<p class="hint">لسه مفيش رسائل.</p>';
+  $("mlist").innerHTML=msgsAll.slice(0,12).map(m=>`<div class="sup"><span><b>${esc(m.to)}</b>${m.urgent?" 🔴":""}: ${esc(m.text)}<br><small class="meta">${m.reply?"":(m.read?"✓ اتقرأت "+shortDT(m.readAt||m.createdAt)+" · ":"لم تُقرأ بعد · ")}${shortDT(m.createdAt)}</small>${m.reply?`<div class="rep">↩ ${esc(m.reply)} <small class="meta">${shortDT(m.replyAt||m.createdAt)}</small></div>`:""}</span><button type="button" data-delmsg="${esc(m.id)}">حذف</button></div>`).join("")||'<p class="hint">لسه مفيش رسائل.</p>';
 }
 
 /* ===== المخزون ===== */
@@ -326,7 +340,7 @@ function drawStock(){
   const tbl=rows.length
     ?`<div class="tblw"><table><thead><tr><th>الصنف</th><th>توريد</th><th>مسحوب</th><th>الرصيد</th><th>حد أدنى</th></tr></thead><tbody>${rows.map(r=>`<tr><td><b>${esc(r.item)}</b> <small class="meta">${esc(r.unit)}</small></td><td class="n">${fmt(r.in)}</td><td class="n">${fmt(r.out)}</td><td class="n ${r.bal<=r.min?"neg":""}">${fmt(r.bal)}</td><td><input class="mn" type="number" inputmode="decimal" min="0" step="any" data-mn="${esc(r.item)}" value="${r.min||""}" placeholder="0"></td></tr>`).join("")}</tbody></table></div>`
     :'<p class="hint">لسه مفيش توريد مسجل.</p>';
-  const sup=supply.slice(0,10).map(s=>`<div class="sup"><span>${esc(s.item)} — ${fmt(Number(s.qty)||0)} ${esc(s.unit)}<br><small class="meta">${ago(s.createdAt)}</small></span><button type="button" data-delsup="${esc(s.id)}">حذف</button></div>`).join("");
+  const sup=supply.slice(0,10).map(s=>`<div class="sup"><span>${esc(s.item)} — ${fmt(Number(s.qty)||0)} ${esc(s.unit)}<br><small class="meta">${shortDT(s.createdAt)}</small></span><button type="button" data-delsup="${esc(s.id)}">حذف</button></div>`).join("");
   $("stockout").innerHTML=`
     <div class="panel"><h3>نواقص المخزن</h3>${lowH}</div>
     <div class="panel"><h3>رصيد المخزن</h3><p class="hint">الرصيد = اللي اتورد − اللي المخزن رد عليه "تم الإرسال". اكتب حد أدنى لأي صنف عشان ينبّهك قبل ما يخلص.</p>${tbl}</div>
@@ -413,19 +427,30 @@ function drawDash(){
   <div class="panel"><h3>أصناف قيل عنها "غير متوفر"</h3><p class="hint">أصناف تحتاج شراء أو توريد.</p>${bars(D.unav,6,"u")}</div>
   <div class="panel"><h3>أداء الأماكن</h3><div class="tblw"><table><thead><tr><th>المكان</th><th>طلب</th><th>وُجّه له</th><th>الرد</th><th>زمن الرد</th><th>بدون رد</th><th>غير متوفر</th></tr></thead><tbody>${rows}</tbody></table></div></div>
   <div class="panel"><h3>الطلبيات حسب الشخص</h3><p class="hint">اللي كتب اسمه وقت إرسال الطلبية.</p>${bars(ppl,8)}</div>
-  <div class="panel"><h3>طلبيات متأخرة</h3>${late.length?late.slice(0,8).map(x=>`<div class="late"><span>${esc(x.d.item)} · ${esc(x.d.qty)} ${esc(x.d.unit)}<br><small class="meta">بانتظار: ${x.w.map(esc).join("، ")}</small><br><button type="button" class="chip" data-remind="${esc(x.d.id)}">ذكّرهم</button></span><em>${dur(now-x.d.createdAt)}</em></div>`).join(""):'<p class="hint">لا توجد طلبيات متأخرة.</p>'}</div>
+  <div class="panel"><h3>طلبيات متأخرة</h3>${late.length?late.slice(0,8).map(x=>`<div class="late"><span>${esc(x.d.item)} · ${esc(x.d.qty)} ${esc(x.d.unit)}<br><small class="meta">بانتظار: ${x.w.map(esc).join("، ")} · ${shortDT(x.d.createdAt)}</small><br><button type="button" class="chip" data-remind="${esc(x.d.id)}">ذكّرهم</button></span><em>${dur(now-x.d.createdAt)}</em></div>`).join(""):'<p class="hint">لا توجد طلبيات متأخرة.</p>'}</div>
   <button class="exp" id="export" type="button">تصدير الطلبيات (CSV لـ Excel)</button>`;
 }
 function drawControl(){
   if(!fs)return;
-  const list=docs.filter(d=>ctlTab==="open"?d.status!=="done":d.status==="done").slice(0,40);
-  const cards=list.map(d=>{
-    const t=d.targets||[],r=d.resp||{};
-    return `<div class="cr"><b>${esc(d.item)} · ${esc(d.qty)} ${esc(d.unit)}${d.urgent?" 🔴":""}${d.notRcv?" ⚠️ لم يُستلم":""}</b>
-      <div class="meta">من ${esc(d.by)}${d.person?" ("+esc(d.person)+")":""} ← ${t.map(esc).join("، ")} · ${ago(d.createdAt)}</div>
-      <div class="meta">${t.map(p=>esc(p)+": "+(r[p]?ST[r[p].s]+(r[p].p?" ("+esc(r[p].p)+")":""):"لم يرد")).join(" · ")}</div>
-      ${d.note?`<div class="meta">${esc(d.note)}</div>`:""}
-      <div class="foot2">${d.status!=="done"?`<button type="button" data-aclose="${esc(d.id)}">قفل</button>`:`<button type="button" data-areopen="${esc(d.id)}">إعادة فتح</button>`}<button type="button" class="dl" data-adel="${esc(d.id)}">حذف</button></div></div>`;
+  const all=groupDocs(docs);GROUPS={};all.forEach(g=>GROUPS[g.k]=g);
+  const isOpen=g=>g.items.some(d=>d.status!=="done");
+  const list=all.filter(g=>ctlTab==="open"?isOpen(g):!isOpen(g)).slice(0,40);
+  const cards=list.map(g=>{
+    const d0=g.items[0],t=d0.targets||[],n=g.items.length,gk=esc(g.k),open=isOpen(g);
+    const doneAt=Math.max(0,...g.items.map(d=>d.doneAt||0));
+    const urg=g.items.some(d=>d.urgent),nr=g.items.some(d=>d.notRcv);
+    const respLine=d=>{const r=d.resp||{};return t.map(p=>esc(p)+": "+(r[p]?ST[r[p].s]+(r[p].p?" ("+esc(r[p].p)+")":""):"لم يرد")).join(" · ")};
+    const title=n>1?"طلبية ("+n+" أصناف)":esc(d0.item)+" · "+esc(d0.qty)+" "+esc(d0.unit);
+    const body=n>1
+      ?g.items.map(d=>`<div class="it2"><b>${esc(d.item)}</b> · ${esc(d.qty)} ${esc(d.unit)}<div class="meta">${respLine(d)}</div></div>`).join("")
+      :`<div class="meta">${respLine(d0)}</div>`;
+    return `<div class="cr"><b>${title}${urg?" 🔴":""}${nr?" ⚠️ لم يُستلم":""}</b>
+      <div class="meta">من ${esc(d0.by)}${d0.person?" ("+esc(d0.person)+")":""} ← ${t.map(esc).join("، ")} · ${ago(d0.createdAt)}</div>
+      <div class="meta">📅 ${fullDate(d0.createdAt)}</div>
+      ${!open&&doneAt?`<div class="meta">✔ اتقفلت ${fullDate(doneAt)}</div>`:""}
+      ${d0.note?`<div class="meta">${esc(d0.note)}</div>`:""}
+      ${body}
+      <div class="foot2">${open?`<button type="button" data-gclose="${gk}">قفل</button>`:`<button type="button" data-greopen="${gk}">إعادة فتح</button>`}<button type="button" class="dl" data-gdel="${gk}">حذف</button></div></div>`;
   }).join("")||'<p class="hint">مفيش طلبيات.</p>';
   const custom=itemDocs.filter(i=>i.name&&!BASE_ITEMS.includes(i.name));
   const its=custom.length?custom.map(i=>`<div class="sup"><span>${esc(i.name)} <small class="meta">${esc(i.unit||"")}</small></span><button type="button" data-delitem="${esc(i.id)}">حذف</button></div>`).join(""):'<p class="hint">مفيش أصناف مضافة.</p>';
@@ -435,8 +460,8 @@ function drawControl(){
 function exportCsv(){
   const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
   const f=t=>t?new Date(t).toLocaleString("ar-EG"):"";
-  const rows=[["الصنف","الكمية","الوحدة","من","الشخص","مطلوب من","عاجل","الحالة","وقت الطلب","الردود"]];
-  docs.forEach(d=>rows.push([d.item,d.qty,d.unit,d.by,d.person||"",(d.targets||[]).join(" / "),d.urgent?"نعم":"لا",d.status==="done"?"تمت":"مفتوحة",f(d.createdAt),Object.entries(d.resp||{}).map(([p,r])=>p+": "+ST[r.s]+(r.p?" ("+r.p+")":"")).join(" | ")]));
+  const rows=[["الصنف","الكمية","الوحدة","من","الشخص","مطلوب من","عاجل","الحالة","وقت الطلب","وقت القفل","الردود"]];
+  docs.forEach(d=>rows.push([d.item,d.qty,d.unit,d.by,d.person||"",(d.targets||[]).join(" / "),d.urgent?"نعم":"لا",d.status==="done"?"تمت":"مفتوحة",f(d.createdAt),f(d.doneAt),Object.entries(d.resp||{}).map(([p,r])=>p+": "+ST[r.s]+(r.p?" ("+r.p+")":"")).join(" | ")]));
   const blob=new Blob(["\ufeff"+rows.map(r=>r.map(q).join(",")).join("\n")],{type:"text/csv;charset=utf-8"});
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="talabat-naqs.csv";document.body.appendChild(a);a.click();a.remove();
 }
@@ -572,9 +597,23 @@ document.addEventListener("click",e=>{
     return;
   }
   if(d.ctltab){ctlTab=d.ctltab;drawControl();return}
-  if(d.aclose){fs.doc("requests/"+d.aclose).update({status:"done",doneAt:Date.now()}).catch(()=>alert("تعذر الحفظ"));return}
-  if(d.areopen){fs.doc("requests/"+d.areopen).update({status:"open"}).catch(()=>alert("تعذر الحفظ"));return}
-  if(d.adel){if(confirm("تحذف الطلبية دي؟"))fs.doc("requests/"+d.adel).delete().catch(()=>alert("تعذر الحذف"));return}
+  if(d.gclose){
+    const g=GROUPS[d.gclose];if(!g)return;
+    const now=Date.now();
+    Promise.all(g.items.filter(x=>x.status!=="done").map(x=>fs.doc("requests/"+x.id).update({status:"done",doneAt:now}))).catch(()=>alert("تعذر الحفظ"));
+    return;
+  }
+  if(d.greopen){
+    const g=GROUPS[d.greopen];if(!g)return;
+    Promise.all(g.items.filter(x=>x.status==="done").map(x=>fs.doc("requests/"+x.id).update({status:"open"}))).catch(()=>alert("تعذر الحفظ"));
+    return;
+  }
+  if(d.gdel){
+    const g=GROUPS[d.gdel];if(!g)return;
+    if(!confirm(g.items.length>1?"تحذف الطلبية كلها ("+g.items.length+" أصناف)؟":"تحذف الطلبية دي؟"))return;
+    Promise.all(g.items.map(x=>fs.doc("requests/"+x.id).delete())).catch(()=>alert("تعذر الحذف"));
+    return;
+  }
   if(d.delitem){if(confirm("تحذف الصنف ده من القايمة؟"))fs.doc("items/"+d.delitem).delete().catch(()=>alert("تعذر الحذف"));return}
   if(d.atg){atg.has(d.atg)?atg.delete(d.atg):atg.add(d.atg);drawAcct();return}
   if(d.aedit){const u=USERS.find(x=>x.id===d.aedit);if(!u)return;edit=u.id;$("aname").value=u.name;$("auser").value=(u.id||"").split("@")[0];$("arole").value=u.role;atg=new Set(u.targets||[]);drawAcct();$("aft").scrollIntoView({behavior:"smooth"});return}
