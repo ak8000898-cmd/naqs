@@ -417,7 +417,7 @@ function drawControl(){
   const list=docs.filter(d=>ctlTab==="open"?d.status!=="done":d.status==="done").slice(0,40);
   const cards=list.map(d=>{
     const t=d.targets||[],r=d.resp||{};
-    return `<div class="cr"><b>${esc(d.item)} · ${esc(d.qty)} ${esc(d.unit)}${d.urgent?" 🔴":""}</b>
+    return `<div class="cr"><b>${esc(d.item)} · ${esc(d.qty)} ${esc(d.unit)}${d.urgent?" 🔴":""}${d.notRcv?" ⚠️ لم يُستلم":""}</b>
       <div class="meta">من ${esc(d.by)}${d.person?" ("+esc(d.person)+")":""} ← ${t.map(esc).join("، ")} · ${ago(d.createdAt)}</div>
       <div class="meta">${t.map(p=>esc(p)+": "+(r[p]?ST[r[p].s]+(r[p].p?" ("+esc(r[p].p)+")":""):"لم يرد")).join(" · ")}</div>
       ${d.note?`<div class="meta">${esc(d.note)}</div>`:""}
