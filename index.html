@@ -149,8 +149,8 @@ input,select,textarea{width:100%;background:var(--bg);border:1px solid var(--lin
     <div class="sf">
       <div><label for="sitem">الصنف</label><input id="sitem" list="sitems" placeholder="اكتب أو اختار الصنف" autocomplete="off"><datalist id="sitems"></datalist></div>
       <div class="row2">
-        <div><label for="sqty">الكمية</label><input id="sqty" type="number" inputmode="decimal" min="0" step="any"></div>
-        <div><label for="sunit">الوحدة</label><select id="sunit"></select></div>
+        <div style="grid-column:1/-1"><label for="sqty">الكمية</label><input id="sqty" type="number" inputmode="decimal" min="0" step="any"></div>
+        <div hidden><select id="sunit"></select></div>
       </div>
       <div id="spendbox"></div>
       <div class="row2">
@@ -171,8 +171,8 @@ input,select,textarea{width:100%;background:var(--bg);border:1px solid var(--lin
       <datalist id="items"></datalist>
     </div>
     <div class="row2">
-      <div><label for="qty">الكمية</label><input id="qty" type="number" inputmode="decimal" min="0" step="any"></div>
-      <div><label for="unit">الوحدة</label><select id="unit"></select></div>
+      <div style="grid-column:1/-1"><label for="qty">الكمية</label><input id="qty" type="number" inputmode="decimal" min="0" step="any"></div>
+      <div hidden><select id="unit"></select></div>
     </div>
     <button type="button" id="addline">+ أضف الصنف للقائمة وأكتب صنف تاني</button>
     <div class="pend" id="pending"></div>
@@ -193,7 +193,8 @@ input,select,textarea{width:100%;background:var(--bg);border:1px solid var(--lin
   <div class="list" id="list"><div class="empty"><b>جاري التحميل…</b></div></div>
   <div class="chat" id="chatbox" hidden>
     <div class="clist" id="clist"></div>
-    <div class="crow"><input id="ctext" placeholder="اكتب رسالة للكل…" autocomplete="off"><button type="button" id="csend">إرسال</button></div>
+    <div class="meta" style="margin:0">رسالة إلى:</div><div class="chips" id="caud"></div>
+    <div class="crow"><input id="ctext" placeholder="اكتب رسالتك…" autocomplete="off"><button type="button" id="csend">إرسال</button></div>
   </div>
 </div>
 <div class="toast" id="toast" hidden></div>
@@ -220,6 +221,15 @@ const legacyPlaces=()=>Object.entries(LEGACY).map(([s,v])=>({name:v.name,email:s
 let db=null, canWrite=true, me="", ME={}, tab="open", docs=[], firstSnap=true, firstMsg=true, firstChat=true, unseen=0, targets=new Set(), toastT=0;
 let supply=[], mins={}, msgs=[], chat=[], slines=[], pend=[], USERS=[], PL=legacyPlaces();
 let lp="", fs=null, unsubs=[];
+let caud=new Set(), caudInit=false, chatErr="", MYEMAIL="";
+const chatOpts=()=>{const l=USERS.filter(u=>u.active!==false&&u.role!=="admin"&&u.name!==me).map(u=>u.name);return l.length?l:Object.values(LEGACY).map(v=>v.name).filter(n=>n!==me)};
+const emailOfName=n=>{const u=USERS.find(x=>x.active!==false&&x.name===n);if(u)return u.id;const s=Object.keys(LEGACY).find(k=>LEGACY[k].name===n);return s?s+"@"+EMAIL_DOMAIN:null};
+function drawCaud(){
+  const o=chatOpts();
+  caud=new Set([...caud].filter(x=>o.includes(x)));
+  if(!caudInit&&o.length&&me){const t=(ME.targets||[]).filter(x=>o.includes(x));(t.length?t:o).forEach(x=>caud.add(x));caudInit=true}
+  $("caud").innerHTML=o.map(n=>`<button type="button" class="chip" data-caud="${esc(n)}" aria-pressed="${caud.has(n)}">${esc(n)}</button>`).join("");
+}
 const activeUsers=()=>USERS.filter(u=>u.active!==false);
 const roleName=r=>(activeUsers().find(u=>u.role===r)||{}).name||(r==="store"?"المخزن":"التوريد");
 const topicOf=n=>{const u=activeUsers().find(x=>x.name===n);return (u&&u.topic)||LTOP[n]};
@@ -242,14 +252,14 @@ function drawItems(){const h=ITEMS.map(i=>`<option value="${esc(i)}">`).join("")
 drawItems();
 $("item").addEventListener("change",()=>{const u=unitOf[$("item").value.trim()];if(u)$("unit").value=u});
 $("sitem").addEventListener("change",()=>{const u=unitOf[$("sitem").value.trim()];if(u)$("sunit").value=u});
-$("unit").innerHTML=UNITS.map(u=>`<option>${esc(u)}</option>`).join("");
+$("unit").innerHTML='<option value=""></option>';
 $("sunit").innerHTML=$("unit").innerHTML;
 
 function toast(t){const el=$("toast");el.textContent=t;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>el.hidden=true,4000);try{navigator.vibrate&&navigator.vibrate(120)}catch(e){}}
 function ago(ts){const m=Math.round((Date.now()-ts)/60000);if(m<1)return"الآن";if(m<60)return`من ${m} دقيقة`;const h=Math.round(m/60);if(h<24)return`من ${h} ساعة`;return new Date(ts).toLocaleDateString("ar-EG",{day:"numeric",month:"short"})}
 function setTitle(){document.title=(unseen?`(${unseen}) `:"")+"كمونة - طلبيات النواقص"}
 
-function drawPlaces(){$("who").textContent=me;drawTargets()}
+function drawPlaces(){$("who").textContent=me;drawTargets();drawCaud()}
 function drawTargets(){
   const act=new Set(activeUsers().map(u=>u.name));
   const opts=(ME.targets||[]).filter(t=>!USERS.length||act.has(t));
@@ -267,7 +277,7 @@ function markChatSeen(){try{localStorage.setItem(seenKey(),String(Date.now()))}c
 function updateChatBadge(){const n=chat.filter(m=>m.by!==me&&m.createdAt>chatSeen()).length;$("cChat").textContent=n?`(${n})`:""}
 function drawChat(){
   const el=$("clist");
-  el.innerHTML=chat.slice().reverse().map(m=>`<div class="bub ${m.by===me?"me":""}"><b>${esc(m.by)}</b><div>${esc(m.text)}</div><small>${ago(m.createdAt)}</small></div>`).join("")||'<div class="empty"><b>لسه مفيش رسايل</b>ابدأ المحادثة.</div>';
+  el.innerHTML=chat.slice().reverse().map(m=>`<div class="bub ${m.by===me?"me":""}"><b>${esc(m.by)}${m.person?" ("+esc(m.person)+")":""}</b><div>${esc(m.text)}</div><small>${ago(m.createdAt)}${m.to&&m.by===me?" · إلى "+m.to.map(esc).join("، "):""}</small></div>`).join("")||(chatErr?'<div class="empty"><b>'+chatErr+'</b></div>':'<div class="empty"><b>لسه مفيش رسايل</b>ابدأ المحادثة.</div>');
   el.scrollTop=el.scrollHeight;
 }
 async function sendChat(){
@@ -275,10 +285,11 @@ async function sendChat(){
   if(!t||!fs||!me)return;
   $("csend").disabled=true;
   try{
-    await fs.collection("chat").add({text:t,by:me,createdAt:Date.now()});
+    if(!caud.size){toast("اختار مين يستلم الرسالة");$("csend").disabled=false;return}
+    const to=[...caud],members=[MYEMAIL,...to.map(emailOfName).filter(Boolean)];
+    await fs.collection("chat").add({text:t,by:me,person:getName(),to,members,createdAt:Date.now()});
     $("ctext").value="";
-    const others=activeUsers().filter(u=>u.name!==me&&u.role!=="admin").map(u=>u.name);
-    [...adminTopics(),...(USERS.length?others:Object.values(LEGACY).map(v=>v.name).filter(n=>n!==me)).map(topicOf)].forEach(tp=>push(tp,"💬 "+me,t,false));
+    [...adminTopics(),...to.map(topicOf)].forEach(tp=>push(tp,"💬 "+me,t,false));
   }catch(e){toast("تعذر الإرسال")}
   $("csend").disabled=false;
 }
@@ -287,7 +298,7 @@ $("ctext").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault()
 /* ===== المخزون ===== */
 function stockRows(){
   const STORE=roleName("store");
-  const key=(i,u)=>i+"|"+u, m={};
+  const key=(i,u)=>i, m={};
   supply.forEach(s=>{
     const k=key(s.item,s.unit);
     const x=m[k]||(m[k]={item:s.item,unit:s.unit,in:0,out:0,first:Infinity});
@@ -393,7 +404,7 @@ function draw(){
   }
   $("list").innerHTML=show.map(d=>{
     const t=d.targets||[], resp=d.resp||{};
-    const rows=t.map(p=>{const s=resp[p]?.s;return `<div class="r ${s||""}"><b>${esc(p)}</b><span class="st">${s?ST[s]:"لم يرد بعد"}</span></div>`}).join("");
+    const rows=t.map(p=>{const s=resp[p]?.s;return `<div class="r ${s||""}"><b>${esc(p)}</b><span class="st">${s?ST[s]+(resp[p]?.p?" — "+esc(resp[p].p):""):"لم يرد بعد"}</span></div>`}).join("");
     const isTarget=t.includes(me), mine=resp[me]?.s;
     const btns=(isTarget&&d.status!=="done"&&ready())?`<div class="mine">${Object.keys(ST).map(k=>`<button class="${k}" data-id="${esc(d.id)}" data-resp="${k}" aria-pressed="${mine===k}">${ST[k]}</button>`).join("")}</div>`:"";
     const own=d.by===me&&ready();
@@ -416,11 +427,13 @@ function sendWA(id){
 }
 try{localStorage.removeItem("wanum")}catch(e){}
 const getName=()=>{try{return localStorage.getItem("pname")||""}catch(e){return""}};
+const ensureName=()=>{let n=getName();if(!n){n=(prompt("اكتب اسمك")||"").trim();if(n){try{localStorage.setItem("pname",n)}catch(e){}$("pname").value=n}}return n};
 $("pname").value=getName();
 
 document.addEventListener("click",async e=>{
   const b=e.target.closest("button");if(!b)return;
   if(b.id==="csend"){sendChat();return}
+  if(b.dataset.caud){const n=b.dataset.caud;caud.has(n)?caud.delete(n):caud.add(n);drawCaud();return}
   if(b.dataset.lplace){if(b.dataset.lplace==="المدير"){location.href="dashboard.html";return}lp=b.dataset.lplace;drawLogin();return}
   if(b.id==="logout"){firebase.auth().signOut();return}
   if(b.dataset.target){const p=b.dataset.target;targets.has(p)?targets.delete(p):targets.add(p);drawTargets();return}
@@ -455,7 +468,7 @@ document.addEventListener("click",async e=>{
     return;
   }
   try{
-    if(b.dataset.resp){await db.doc("requests/"+b.dataset.id).update({resp:{[me]:{s:b.dataset.resp,t:Date.now()}}})}
+    if(b.dataset.resp){const p=ensureName();if(!p)return;await db.doc("requests/"+b.dataset.id).update({resp:{[me]:{s:b.dataset.resp,t:Date.now(),p}}})}
     else if("close" in b.dataset){await db.doc("requests/"+b.dataset.id).update({status:"done",doneAt:Date.now()});toast("تم قفل الطلبية")}
     else if("del" in b.dataset){await db.doc("requests/"+b.dataset.id).delete();toast("تم الحذف")}
   }catch(err){toast("تعذر الحفظ، حاول تاني")}
@@ -500,7 +513,7 @@ function start(){
   db={saveItem:(n,u)=>fs.doc("items/"+ITEM_ID(n)).set({name:n,unit:u},{merge:true}),doc:p=>({update:d=>fs.doc(p).set(d,{merge:true}),delete:()=>fs.doc(p).delete()}),
       collection:n=>({add:d=>fs.collection(n).add(d)})};
   refreshNew();
-  unsubs.push(fs.collection("users").onSnapshot(sn=>{USERS=sn.docs.map(s=>({id:s.id,...s.data()}));drawTargets();draw()},()=>{}));
+  unsubs.push(fs.collection("users").onSnapshot(sn=>{USERS=sn.docs.map(s=>({id:s.id,...s.data()}));drawTargets();drawCaud();draw()},()=>{}));
   unsubs.push(fs.collection("items").onSnapshot(sn=>{const set=new Set(BASE_ITEMS);sn.docs.forEach(x=>{const v=x.data();if(v.name){set.add(v.name);if(v.unit)unitOf[v.name]=v.unit}});ITEMS.length=0;[...set].sort((a,b)=>a.localeCompare(b,"ar")).forEach(i=>ITEMS.push(i));drawItems()},()=>{}));
   if(ME.role==="store"||ME.role==="supply"){
     unsubs.push(fs.collection("supply").orderBy("createdAt","desc").limit(500).onSnapshot(sn=>{supply=sn.docs.map(s=>({id:s.id,...s.data()}));draw();drawSupList()},()=>{}));
@@ -521,7 +534,7 @@ function start(){
     firstMsg=false;drawMsgs();
   },()=>{}));
   firstChat=true;
-  unsubs.push(fs.collection("chat").orderBy("createdAt","desc").limit(100).onSnapshot(sn=>{
+  unsubs.push(fs.collection("chat").where("members","array-contains",MYEMAIL).orderBy("createdAt","desc").limit(100).onSnapshot(sn=>{
     chat=sn.docs.map(s=>({id:s.id,...s.data()}));
     if(!firstChat){
       sn.docChanges().forEach(c=>{
@@ -535,9 +548,10 @@ function start(){
       });
     }
     firstChat=false;
+    chatErr="";
     if(tab==="chat"){markChatSeen();drawChat()}
     updateChatBadge();
-  },()=>{}));
+  },err=>{chatErr=err&&err.code==="failed-precondition"?"المحادثة محتاجة إعداد من المدير (Index)":"تعذر تحميل المحادثة";if(tab==="chat")drawChat()}));
   firstSnap=true;
   const slow=setTimeout(()=>{if(firstSnap)$("list").innerHTML='<div class="empty"><b>مش قادر أوصل للبيانات</b>اتأكد من الإنترنت واستنى لحظة.</div>'},10000);
   unsubs.push(fs.collection("requests").orderBy("createdAt","desc").limit(300).onSnapshot(snap=>{
@@ -581,7 +595,7 @@ function start(){
     if(prof.active===false){auth.signOut();showLogin("الحساب ده معطّل. كلّم المدير.");return}
     if(prof.role==="admin"){auth.signOut();location.href="dashboard.html";return}
     ME={name:prof.name,role:prof.role,targets:prof.targets||[]};
-    me=ME.name;unseen=0;setTitle();$("badge").hidden=true;start();
+    me=ME.name;MYEMAIL=em;caudInit=false;caud=new Set();chatErr="";unseen=0;setTitle();$("badge").hidden=true;start();
   });
   $("login").addEventListener("submit",async e=>{
     e.preventDefault();
