@@ -255,6 +255,10 @@ $("sitem").addEventListener("change",()=>{const u=unitOf[$("sitem").value.trim()
 $("unit").innerHTML='<option value=""></option>';
 $("sunit").innerHTML=$("unit").innerHTML;
 
+let actx=null;
+function unlockAudio(){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();if(actx.state==="suspended")actx.resume()}catch(e){}}
+["click","touchstart","keydown"].forEach(ev=>document.addEventListener(ev,unlockAudio,{passive:true}));
+function beep(){try{unlockAudio();if(!actx)return;const t=actx.currentTime;[880,1175,880].forEach((f,i)=>{const o=actx.createOscillator(),g=actx.createGain(),s=t+i*.2;o.type="sine";o.frequency.value=f;o.connect(g);g.connect(actx.destination);g.gain.setValueAtTime(.0001,s);g.gain.exponentialRampToValueAtTime(.5,s+.02);g.gain.exponentialRampToValueAtTime(.0001,s+.18);o.start(s);o.stop(s+.2)})}catch(e){}}
 function toast(t){const el=$("toast");el.textContent=t;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>el.hidden=true,4000);try{navigator.vibrate&&navigator.vibrate(120)}catch(e){}}
 function ago(ts){const m=Math.round((Date.now()-ts)/60000);if(m<1)return"الآن";if(m<60)return`من ${m} دقيقة`;const h=Math.round(m/60);if(h<24)return`من ${h} ساعة`;return new Date(ts).toLocaleDateString("ar-EG",{day:"numeric",month:"short"})}
 function setTitle(){document.title=(unseen?`(${unseen}) `:"")+"كمونة - طلبيات النواقص"}
@@ -546,7 +550,7 @@ function start(){
       sn.docChanges().forEach(c=>{
         if(c.type==="added"&&!c.doc.metadata.hasPendingWrites){
           const m=c.doc.data();
-          toast("رسالة من المدير: "+m.text);
+          toast("رسالة من المدير: "+m.text);beep();
           try{if(Notification.permission==="granted"&&document.hidden)new Notification("رسالة من المدير",{body:m.text,icon:"icon-192.png"})}catch(e){}
         }
       });
@@ -560,6 +564,7 @@ function start(){
       sn.docChanges().forEach(c=>{
         if(c.type==="added"&&!c.doc.metadata.hasPendingWrites){
           const m=c.doc.data();
+          if(m.by!==me)beep();
           if(m.by!==me&&tab!=="chat"){
             toast("💬 "+m.by+": "+m.text);
             try{if(Notification.permission==="granted"&&document.hidden)new Notification("💬 "+m.by,{body:m.text,icon:"icon-192.png"})}catch(e){}
@@ -583,7 +588,7 @@ function start(){
           const d=c.doc.data();
           if(d.by!==me&&(d.targets||[]).includes(me)){
             unseen++;setTitle();$("badge").textContent=unseen;$("badge").hidden=false;
-            const msg=`${d.urgent?"عاجل: ":""}${d.item} (${d.qty} ${d.unit}) من ${d.by}`;toast("طلبية جديدة: "+msg);
+            const msg=`${d.urgent?"عاجل: ":""}${d.item} (${d.qty} ${d.unit}) من ${d.by}`;toast("طلبية جديدة: "+msg);beep();
             try{if(Notification.permission==="granted"&&document.hidden)new Notification("طلبية ناقصة جديدة",{body:msg,icon:"icon-192.png"})}catch(e){}
           }
         }
