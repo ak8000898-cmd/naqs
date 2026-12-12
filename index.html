@@ -405,26 +405,27 @@ async function addSupply(){
 function groupDocs(list){
   const m=new Map();
   list.forEach(d=>{
-    const k=[d.by,d.createdAt,(d.targets||[]).slice().sort().join(",")].join("|");
+    const k=[d.by,d.createdAt].join("|");
     if(!m.has(k))m.set(k,[]);
     m.get(k).push(d);
   });
   return [...m.entries()].map(([k,items])=>({k,items}));
 }
 function cardHtml(g){
-  const d0=g.items[0],t=d0.targets||[],n=g.items.length;
+  const d0=g.items[0];
+  const ents=[],emap=new Map();
+  g.items.forEach(d=>{const k=d.item+"|"+d.qty+"|"+d.unit;if(!emap.has(k)){emap.set(k,{item:d.item,qty:d.qty,unit:d.unit,docs:[]});ents.push(emap.get(k))}emap.get(k).docs.push(d)});
+  const n=ents.length;
   const anyOpen=g.items.some(d=>d.status!=="done"),allDone=!anyOpen;
   const urgAny=g.items.some(d=>d.urgent);
-  const isTarget=t.includes(me),can=isTarget&&anyOpen&&ready();
+  const isTarget=g.items.some(d=>(d.targets||[]).includes(me)),can=isTarget&&anyOpen&&ready();
   const gk=esc(g.k);
   const tags=(urgAny?'<span class="tag">عاجل</span>':"")+(g.items.some(d=>d.notRcv)?'<span class="tag">لم يُستلم</span>':"");
-  const itemBlock=(d,showHead)=>{
-    const resp=d.resp||{};
-    const rows=t.map(p=>{const s=resp[p]?.s;return `<div class="r ${s||""}"><b>${esc(p)}</b><span class="st">${s?(ST[s]||s)+(resp[p]?.p?" — "+esc(resp[p].p):""):"لم يرد بعد"}</span></div>`}).join("");
-    const mine=resp[me]?.s;
-    const rcv=(d.by===me&&d.status!=="done"&&isSent(d)&&ready())?`<div class="foot"><button class="close" data-id="${esc(d.id)}" data-rcv>استلام</button><button class="del" data-id="${esc(d.id)}" data-norcv>لم أستلم</button></div>`:"";
-    const btns=(isTarget&&d.status!=="done"&&ready()&&mine!=="sent")?`<div class="mine">${BTNS.map(k=>`<button class="${k}" data-id="${esc(d.id)}" data-resp="${k}" aria-pressed="${mine===k}">${ST[k]}</button>`).join("")}</div>`:"";
-    return `<div class="${showHead?"it":""}">${showHead?`<div class="ith"><b>${esc(d.item)}</b><span class="qty">${esc(d.qty)} ${esc(d.unit)}</span></div>`:""}<div class="resp">${rows}</div>${btns}${rcv}</div>`;
+  const itemBlock=(e,showHead)=>{
+    const rows=e.docs.flatMap(d=>(d.targets||[]).map(p=>{const r=(d.resp||{})[p],s=r&&r.s;return `<div class="r ${s||""}"><b>${esc(p)}</b><span class="st">${s?(ST[s]||s)+(r.p?" — "+esc(r.p):""):"لم يرد بعد"}</span></div>`})).join("");
+    const btns=e.docs.filter(d=>(d.targets||[]).includes(me)&&d.status!=="done"&&ready()&&((d.resp||{})[me]||{}).s!=="sent").map(d=>{const mine=((d.resp||{})[me]||{}).s;return `<div class="mine">${BTNS.map(k=>`<button class="${k}" data-id="${esc(d.id)}" data-resp="${k}" aria-pressed="${mine===k}">${ST[k]}</button>`).join("")}</div>`}).join("");
+    const rcv=e.docs.filter(d=>d.by===me&&d.status!=="done"&&isSent(d)&&ready()).map(d=>{const l=e.docs.length>1?" ("+(d.targets||[]).map(esc).join("، ")+")":"";return `<div class="foot"><button class="close" data-id="${esc(d.id)}" data-rcv>استلام${l}</button><button class="del" data-id="${esc(d.id)}" data-norcv>لم أستلم${l}</button></div>`}).join("");
+    return `<div class="${showHead?"it":""}">${showHead?`<div class="ith"><b>${esc(e.item)}</b><span class="qty">${esc(e.qty)} ${esc(e.unit)}</span></div>`:""}<div class="resp">${rows}</div>${btns}${rcv}</div>`;
   };
   const head=n===1
     ?`<div class="head"><h2 class="item">${esc(d0.item)}${tags}</h2><span class="qty">${esc(d0.qty)} ${esc(d0.unit)}</span></div>`
@@ -432,7 +433,7 @@ function cardHtml(g){
   const doneAt=Math.max(0,...g.items.map(d=>d.doneAt||0));
   const mineAll=s=>g.items.filter(d=>d.status!=="done"&&(d.targets||[]).includes(me)).every(d=>((d.resp||{})[me]||{}).s===s);
   const allBtns=(n>1&&can)?`<div class="mine">${BTNS.map(k=>`<button class="${k}" data-gk="${gk}" data-all="${k}" aria-pressed="${mineAll(k)}">الكل ${ST[k]}</button>`).join("")}</div>`:"";
-  const body=n===1?itemBlock(d0,false):allBtns+g.items.map(d=>itemBlock(d,true)).join("");
+  const body=n===1?itemBlock(ents[0],false):allBtns+ents.map(e=>itemBlock(e,true)).join("");
   const own=d0.by===me&&ready();
   const sentCount=g.items.filter(d=>d.status!=="done"&&isSent(d)).length;
   const foot=own?`<div class="foot">${sentCount>1?`<button class="close" data-gk="${gk}" data-gclose>استلام الكل (${sentCount})</button>`:""}<button class="del" data-gk="${gk}" data-gdel>حذف</button></div>`:"";
@@ -475,8 +476,8 @@ function sendWA(k){
   const g=GROUPS[k];if(!g)return;
   const d=g.items[0];
   const lines=[(d.urgent?"🔴 عاجل — ":"")+"طلبية ناقصة"];
-  g.items.forEach(x=>lines.push("• "+x.item+" — "+x.qty+" "+x.unit));
-  lines.push("من: "+d.by,"مطلوب من: "+(d.targets||[]).join("، "));
+  [...new Set(g.items.map(x=>"• "+x.item+" — "+x.qty+" "+x.unit))].forEach(l=>lines.push(l));
+  lines.push("من: "+d.by,"مطلوب من: "+[...new Set(g.items.flatMap(x=>x.targets||[]))].join("، "));
   if(d.note)lines.push("ملاحظة: "+d.note);
   lines.push("التاريخ: "+fullDate(d.createdAt));
   window.open("https://wa.me/?text="+encodeURIComponent(lines.join("\n")),"_blank");
@@ -575,7 +576,7 @@ document.addEventListener("click",async e=>{
     }
     else if("gdel" in b.dataset){
       const g=GROUPS[b.dataset.gk];if(!g)return;
-      if(g.items.length>1&&!confirm("تحذف الطلبية كلها ("+g.items.length+" أصناف)؟"))return;
+      if(g.items.length>1&&!confirm("تحذف الطلبية كلها؟"))return;
       await Promise.all(g.items.map(d=>db.doc("requests/"+d.id).delete()));
       toast("تم الحذف");
     }
