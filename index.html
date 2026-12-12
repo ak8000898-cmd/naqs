@@ -171,6 +171,7 @@ input,select,textarea{width:100%;background:var(--bg);border:1px solid var(--lin
 
   <form id="form" hidden autocomplete="off">
     <div><label for="pname">اسمك (مين بيبعت الطلبية)</label><input id="pname" placeholder="مثال: أحمد" autocomplete="off"></div>
+    <div id="qwrap" hidden><label>الأكتر طلباً (دوس عشان تضيفه)</label><div class="chips" id="quick"></div><button type="button" class="chip" id="repeat" style="margin-top:8px">🔁 كرر آخر طلبية</button></div>
     <div>
       <label for="item">الصنف</label>
       <input id="item" list="items" placeholder="اكتب أو اختار الصنف">
@@ -259,9 +260,24 @@ function notifyPhone(d){
 }
 
 function drawLogin(){$("lplaces").innerHTML=PL.map(p=>`<button type="button" class="chip" data-lplace="${esc(p.name)}" aria-pressed="${p.name===lp}">${esc(p.name)}</button>`).join("")+`<button type="button" class="chip" data-lplace="المدير" aria-pressed="false">المدير</button>`}
-function drawItems(){const h=ITEMS.map(i=>`<option value="${esc(i)}">`).join("");$("items").innerHTML=h;$("sitems").innerHTML=h}
+function myHist(){
+  const sel=[...targets],f={},last={};
+  docs.filter(d=>d.by===me&&(!sel.length||(d.targets||[]).some(t=>sel.includes(t)))).forEach(d=>{
+    f[d.item]=(f[d.item]||0)+1;
+    if(!last[d.item]||d.createdAt>last[d.item].t)last[d.item]={t:d.createdAt,q:d.qty,u:d.unit||""};
+  });
+  return {f,last};
+}
+function drawItems(){
+  const {f}=myHist(),opt=l=>l.map(i=>`<option value="${esc(i)}">`).join("");
+  $("items").innerHTML=opt(ITEMS.slice().sort((a,b)=>(f[b]||0)-(f[a]||0)));
+  $("sitems").innerHTML=opt(ITEMS);
+  const top=Object.entries(f).sort((a,b)=>b[1]-a[1]).slice(0,6).map(x=>x[0]);
+  $("quick").innerHTML=top.map(i=>`<button type="button" class="chip" data-quick="${esc(i)}">${esc(i)}</button>`).join("");
+  $("qwrap").hidden=!top.length;
+}
 drawItems();
-$("item").addEventListener("change",()=>{const u=unitOf[$("item").value.trim()];if(u)$("unit").value=u});
+$("item").addEventListener("change",()=>{const n=$("item").value.trim(),u=unitOf[n];if(u)$("unit").value=u;const l=myHist().last[n];if(l&&!$("qty").value)$("qty").value=l.q});
 $("sitem").addEventListener("change",()=>{const u=unitOf[$("sitem").value.trim()];if(u)$("sunit").value=u});
 $("unit").innerHTML='<option value=""></option>';
 $("sunit").innerHTML=$("unit").innerHTML;
@@ -277,7 +293,7 @@ function shortDT(ts){const d=new Date(ts);return d.toLocaleDateString("ar-EG",{d
 function setTitle(){document.title=(unseen?`(${unseen}) `:"")+"كمونة - طلبيات النواقص"}
 
 function drawPlaces(){$("who").textContent=me;drawTargets();drawCaud()}
-function drawTargets(){
+function drawTargets(){setTimeout(drawItems,0);
   const act=new Set(activeUsers().map(u=>u.name));
   const opts=(ME.targets||[]).filter(t=>!USERS.length||act.has(t));
   targets=new Set([...targets].filter(t=>opts.includes(t)));
@@ -448,6 +464,7 @@ function cardHtml(g){
 }
 
 function draw(){
+  drawItems();
   const open=groupDocs(docs.filter(openFor)),done=groupDocs(docs.filter(d=>!openFor(d)));
   $("cOpen").textContent=open.length?`(${open.length})`:"";
   const waiting=me?open.filter(g=>g.items.some(d=>d.status!=="done"&&(d.targets||[]).includes(me)&&!(d.resp||{})[me])).length:0;
@@ -470,7 +487,7 @@ function draw(){
   $("list").innerHTML=show.map(cardHtml).join("");
 }
 
-function drawPend(){$("pending").innerHTML=pend.map((l,i)=>`<div class="pl"><span>${esc(l.item)} — ${esc(l.qty)} ${esc(l.unit)}</span><button type="button" data-rm="${i}">حذف</button></div>`).join("")}
+function drawPend(){$("pending").innerHTML=pend.map((l,i)=>`<div class="pl"><span>${esc(l.item)} — ${esc(l.qty)} ${esc(l.unit)}</span><span><button type="button" data-eq="${i}" style="color:var(--accent)">الكمية</button><button type="button" data-rm="${i}">حذف</button></span></div>`).join("")}
 function curLine(){const it=$("item").value.trim(),q=$("qty").value;if(!it&&!q)return null;if(!it||!(Number(q)>0)){toast("اكمل الصنف والكمية");return false}return {item:it,qty:Number(q),unit:$("unit").value}}
 function sendWA(k){
   const g=GROUPS[k];if(!g)return;
@@ -507,9 +524,18 @@ document.addEventListener("click",async e=>{
   if(b.id==="logout"){firebase.auth().signOut();return}
   if(b.dataset.target){const p=b.dataset.target;targets.has(p)?targets.delete(p):targets.add(p);drawTargets();return}
   if(b.dataset.tab){tab=b.dataset.tab;document.querySelectorAll(".tab").forEach(t=>t.setAttribute("aria-selected",t===b));draw();return}
-  if(b.id==="newbtn"){$("form").hidden=false;$("item").focus();return}
+  if(b.id==="newbtn"){$("form").hidden=false;if($("qwrap").hidden)$("item").focus();else $("form").scrollIntoView({block:"start",behavior:"smooth"});return}
   if(b.id==="urgent"){b.setAttribute("aria-pressed",String(b.getAttribute("aria-pressed")!=="true"));return}
   if(b.id==="addline"){const c=curLine();if(c===false)return;if(!c){toast("اكتب صنف وكمية");return}pend.push(c);if(db&&db.saveItem)db.saveItem(c.item,c.unit).catch(()=>{});$("item").value="";$("qty").value="";drawPend();$("item").focus();return}
+  if(b.dataset.quick){const n=b.dataset.quick,l=myHist().last[n];$("item").value=n;$("qty").value=l?l.q:"";if(unitOf[n])$("unit").value=unitOf[n];$("qty").focus();$("qty").select&&$("qty").select();return}
+  if(b.id==="repeat"){
+    const sel=[...targets],mine=docs.filter(d=>d.by===me&&(d.targets||[]).some(t=>sel.includes(t)));
+    if(!mine.length){toast("مفيش طلبية سابقة للجهة دي");return}
+    const t0=Math.max(...mine.map(d=>d.createdAt));
+    mine.filter(d=>d.createdAt===t0).forEach(d=>{if(!pend.some(x=>x.item===d.item))pend.push({item:d.item,qty:d.qty,unit:d.unit||""})});
+    drawPend();toast("اتضافت أصناف آخر طلبية. عدّل الكميات وابعت");return;
+  }
+  if(b.dataset.eq!==undefined){const i=Number(b.dataset.eq),v=num(prompt("الكمية الجديدة؟",pend[i].qty)||"");if(v>0){pend[i].qty=v;drawPend()}return}
   if(b.dataset.rm!==undefined){pend.splice(Number(b.dataset.rm),1);drawPend();return}
   if(b.id==="cancel"){$("form").hidden=true;$("form").reset();$("pname").value=getName();pend=[];drawPend();return}
   if("gwa" in b.dataset){sendWA(b.dataset.gk);return}
