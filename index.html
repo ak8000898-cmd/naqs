@@ -72,12 +72,14 @@ input,select,textarea{width:100%;background:var(--bg);border:1px solid var(--lin
 .r b{font-weight:600}
 .r .st{font-size:.85rem;font-weight:700}
 .r.available{background:var(--ok-bg);color:var(--ok)}
+.r.prep{background:var(--warn-bg);color:var(--warn)}
 .r.unavailable{background:var(--no-bg);color:var(--no)}
 .r.sent{background:var(--sent-bg);color:var(--sent)}
 .mine{margin-top:12px;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .mine button{min-height:46px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-weight:700;font-size:.92rem}
 .mine button[aria-pressed="true"]{border-width:2px}
 .mine .available[aria-pressed="true"]{background:var(--ok-bg);color:var(--ok);border-color:var(--ok)}
+.mine .prep[aria-pressed="true"]{background:var(--warn-bg);color:var(--warn);border-color:var(--warn)}
 .mine .unavailable[aria-pressed="true"]{background:var(--no-bg);color:var(--no);border-color:var(--no)}
 .mine .sent[aria-pressed="true"]{background:var(--sent-bg);color:var(--sent);border-color:var(--sent)}
 .foot{margin-top:12px;display:flex;gap:8px;flex-wrap:wrap}
@@ -209,11 +211,12 @@ input,select,textarea{width:100%;background:var(--bg);border:1px solid var(--lin
 <script src="firebase-config.js"></script>
 <script>
 /* الحسابات القديمة: بتشتغل لحد ما تنقلها لـ users من لوحة المدير */
-const LEGACY={makarem:{name:"مكارم",role:"branch",targets:["الكورنيش","المخزن"]},corniche:{name:"الكورنيش",role:"branch",targets:["مكارم","المخزن"]},store:{name:"المخزن",role:"store",targets:["التوريد"]},supply:{name:"التوريد",role:"supply",targets:[]}};
+const LEGACY={makarem:{name:"مكارم",role:"branch",targets:["الكورنيش","المخزن"]},corniche:{name:"الكورنيش",role:"branch",targets:["مكارم","المخزن"]},store:{name:"المخزن",role:"store",targets:["التوريد"]},supply:{name:"التوريد",role:"supply",targets:["المخزن"]}};
 const LTOP={"مكارم":"kamouna-makarem-q8f3z1","الكورنيش":"kamouna-corniche-r5t2m9","المخزن":"kamouna-store-w7n4k6","التوريد":"kamouna-supply-y2c8h5",admin:"kamouna-naqs-x7k2q9m4"};
 const ITEMS=["خميرة","زيت أولين","استرتش","سيلفر","كاشير /ص","كاشير /ك","كاتشب جركن","زيت شورتن","خل","زيت 1 لتر","زيت 700 ملل","صابون","بطاطس زنجر","رومي مقلي","شيدر مقلي","بيض","كاتشب ظرف صغير","زبادي","صلصة","صلصة بيتزا","قشطة","كاتشب علب (ظرف كبير)","مشروم","برجر صغير","برجر كبير"];
 const UNITS=["باكو","برميل","بكرة","جركن","كرتونة","زجاجة","سرفيس","طبق","جرام","علبة","قطعة"];
-const ST={available:"متوفر",unavailable:"غير متوفر",sent:"تم الإرسال"};
+const ST={prep:"جاري التحضير",available:"متوفر",unavailable:"غير متوفر",sent:"تم الإرسال"};
+const BTNS=["prep","unavailable","sent"];
 const $=id=>document.getElementById(id);
 const ITEM_ID=n=>n.replace(/\//g,"∕").trim();
 const BASE_ITEMS=ITEMS.slice();
@@ -226,6 +229,10 @@ let db=null, canWrite=true, me="", ME={}, tab="open", docs=[], firstSnap=true, f
 let supply=[], mins={}, msgs=[], chat=[], slines=[], pend=[], USERS=[], PL=legacyPlaces(), GROUPS={};
 let lp="", fs=null, unsubs=[];
 let caud=new Set(), caudInit=false, chatErr="", MYEMAIL="";
+/* تم الإرسال من كل المطلوب منهم (ولو واحد على الأقل فعلاً بعت) = مستني استلام صاحب الطلبية */
+const isSent=d=>{const t=d.targets||[],r=d.resp||{};return t.length>0&&t.every(x=>r[x]&&(r[x].s==="sent"||r[x].s==="unavailable"))&&t.some(x=>r[x]&&r[x].s==="sent")};
+/* الطلبية مفتوحة عندي؟ صاحبها يفضل يشوفها لحد الاستلام، والمطلوب منه تختفي عنده بعد تم الإرسال */
+const openFor=d=>d.status!=="done"&&(d.by===me||((d.resp||{})[me]||{}).s!=="sent");
 const chatOpts=()=>{const l=USERS.filter(u=>u.active!==false&&u.role!=="admin"&&u.name!==me).map(u=>u.name);return l.length?l:Object.values(LEGACY).map(v=>v.name).filter(n=>n!==me)};
 const emailOfName=n=>{const u=USERS.find(x=>x.active!==false&&x.name===n);if(u)return u.id;const s=Object.keys(LEGACY).find(k=>LEGACY[k].name===n);return s?s+"@"+EMAIL_DOMAIN:null};
 function drawCaud(){
@@ -394,7 +401,7 @@ async function addSupply(){
   $("sadd").disabled=false;
 }
 
-/* ===== تجميع الطلبيات اللي اتبعتت مع بعض ===== */
+/* ===== تجميع الأصناف اللي اتبعتت مع بعض لنفس الجهة ===== */
 function groupDocs(list){
   const m=new Map();
   list.forEach(d=>{
@@ -413,20 +420,22 @@ function cardHtml(g){
   const tags=(urgAny?'<span class="tag">عاجل</span>':"")+(g.items.some(d=>d.notRcv)?'<span class="tag">لم يُستلم</span>':"");
   const itemBlock=(d,showHead)=>{
     const resp=d.resp||{};
-    const rows=t.map(p=>{const s=resp[p]?.s;return `<div class="r ${s||""}"><b>${esc(p)}</b><span class="st">${s?ST[s]+(resp[p]?.p?" — "+esc(resp[p].p):""):"لم يرد بعد"}</span></div>`}).join("");
+    const rows=t.map(p=>{const s=resp[p]?.s;return `<div class="r ${s||""}"><b>${esc(p)}</b><span class="st">${s?(ST[s]||s)+(resp[p]?.p?" — "+esc(resp[p].p):""):"لم يرد بعد"}</span></div>`}).join("");
     const mine=resp[me]?.s;
-    const btns=(isTarget&&d.status!=="done"&&ready())?`<div class="mine">${Object.keys(ST).map(k=>`<button class="${k}" data-id="${esc(d.id)}" data-resp="${k}" aria-pressed="${mine===k}">${ST[k]}</button>`).join("")}</div>`:"";
-    return `<div class="${showHead?"it":""}">${showHead?`<div class="ith"><b>${esc(d.item)}</b><span class="qty">${esc(d.qty)} ${esc(d.unit)}</span></div>`:""}<div class="resp">${rows}</div>${btns}</div>`;
+    const rcv=(d.by===me&&d.status!=="done"&&isSent(d)&&ready())?`<div class="foot"><button class="close" data-id="${esc(d.id)}" data-rcv>استلام</button><button class="del" data-id="${esc(d.id)}" data-norcv>لم أستلم</button></div>`:"";
+    const btns=(isTarget&&d.status!=="done"&&ready()&&mine!=="sent")?`<div class="mine">${BTNS.map(k=>`<button class="${k}" data-id="${esc(d.id)}" data-resp="${k}" aria-pressed="${mine===k}">${ST[k]}</button>`).join("")}</div>`:"";
+    return `<div class="${showHead?"it":""}">${showHead?`<div class="ith"><b>${esc(d.item)}</b><span class="qty">${esc(d.qty)} ${esc(d.unit)}</span></div>`:""}<div class="resp">${rows}</div>${btns}${rcv}</div>`;
   };
   const head=n===1
     ?`<div class="head"><h2 class="item">${esc(d0.item)}${tags}</h2><span class="qty">${esc(d0.qty)} ${esc(d0.unit)}</span></div>`
     :`<div class="head"><h2 class="item">طلبية من ${esc(d0.by)} <small>(${n} أصناف)</small>${tags}</h2></div>`;
   const doneAt=Math.max(0,...g.items.map(d=>d.doneAt||0));
   const mineAll=s=>g.items.filter(d=>d.status!=="done"&&(d.targets||[]).includes(me)).every(d=>((d.resp||{})[me]||{}).s===s);
-  const allBtns=(n>1&&can)?`<div class="mine">${["available","unavailable","sent"].map(k=>`<button class="${k}" data-gk="${gk}" data-all="${k}" aria-pressed="${mineAll(k)}">الكل ${ST[k]}</button>`).join("")}</div>`:"";
+  const allBtns=(n>1&&can)?`<div class="mine">${BTNS.map(k=>`<button class="${k}" data-gk="${gk}" data-all="${k}" aria-pressed="${mineAll(k)}">الكل ${ST[k]}</button>`).join("")}</div>`:"";
   const body=n===1?itemBlock(d0,false):allBtns+g.items.map(d=>itemBlock(d,true)).join("");
   const own=d0.by===me&&ready();
-  const foot=own?`<div class="foot">${anyOpen?`<button class="close" data-gk="${gk}" data-gclose>تم الاستلام وقفل الطلبية</button>`:`<button class="del" data-gk="${gk}" data-gnotrcv>لم أستلم</button>`}<button class="del" data-gk="${gk}" data-gdel>حذف</button></div>`:"";
+  const sentCount=g.items.filter(d=>d.status!=="done"&&isSent(d)).length;
+  const foot=own?`<div class="foot">${sentCount>1?`<button class="close" data-gk="${gk}" data-gclose>استلام الكل (${sentCount})</button>`:""}<button class="del" data-gk="${gk}" data-gdel>حذف</button></div>`:"";
   return `<article class="card ${allDone?"done":""} ${urgAny&&anyOpen?"urg":""}">
     ${head}
     <div class="meta">من ${esc(d0.by)}${d0.person?" ("+esc(d0.person)+")":""} · ${ago(d0.createdAt)}</div>
@@ -438,10 +447,7 @@ function cardHtml(g){
 }
 
 function draw(){
-  const all=groupDocs(docs);
-  GROUPS={};all.forEach(g=>GROUPS[g.k]=g);
-  const isOpen=g=>g.items.some(d=>d.status!=="done");
-  const open=all.filter(isOpen),done=all.filter(g=>!isOpen(g));
+  const open=groupDocs(docs.filter(openFor)),done=groupDocs(docs.filter(d=>!openFor(d)));
   $("cOpen").textContent=open.length?`(${open.length})`:"";
   const waiting=me?open.filter(g=>g.items.some(d=>d.status!=="done"&&(d.targets||[]).includes(me)&&!(d.resp||{})[me])).length:0;
   $("stats").innerHTML=`<div class="stat ${waiting?"hot":""}"><b>${waiting}</b><span>بانتظار ردك</span></div><div class="stat"><b>${open.length}</b><span>مفتوحة</span></div><div class="stat"><b>${done.length}</b><span>تمت</span></div>`;
@@ -452,9 +458,10 @@ function draw(){
   if(inChat){markChatSeen();updateChatBadge();drawChat();return}
   open.sort((a,b)=>(b.items.some(d=>d.urgent)?1:0)-(a.items.some(d=>d.urgent)?1:0));
   const show=tab==="done"?done:open;
+  GROUPS={};show.forEach(g=>GROUPS[g.k]=g);
   if(!show.length){
     $("list").innerHTML=tab!=="done"
-      ?`<div class="empty"><b>مفيش طلبيات مفتوحة</b>أي طلبية جديدة هتظهر هنا عند الكل فورًا.</div>`
+      ?`<div class="empty"><b>مفيش طلبيات مفتوحة</b>أي طلبية جديدة هتظهر هنا عند القسم المعني فورًا.</div>`
       :`<div class="empty"><b>مفيش طلبيات منتهية</b>الطلبيات اللي بتتقفل بتظهر هنا.</div>`;
     return;
   }
@@ -478,14 +485,15 @@ const getName=()=>{try{return localStorage.getItem("pname")||""}catch(e){return"
 const ensureName=()=>{let n=getName();if(!n){n=(prompt("اكتب اسمك")||"").trim();if(n){try{localStorage.setItem("pname",n)}catch(e){}$("pname").value=n}}return n};
 $("pname").value=getName();
 
+/* الرد: جاري التحضير / غير متوفر (بيقفل الصنف) / تم الإرسال (بيختفي عندي ويفضل عند صاحبه لحد الاستلام) */
 async function respondTo(d0,s,p,quiet){
   const upd={resp:{[me]:{s,t:Date.now(),p}}};
   const rs={...(d0.resp||{}),[me]:{s}};
-  const fin=(d0.targets||[]).every(t=>rs[t]&&(rs[t].s==="sent"||rs[t].s==="unavailable"));
+  const fin=(d0.targets||[]).every(t=>rs[t]&&rs[t].s==="unavailable");
   if(fin){upd.status="done";upd.doneAt=Date.now()}
   if(d0.notRcv)upd.notRcv=false;
   await db.doc("requests/"+d0.id).update(upd);
-  if(!quiet&&s==="sent")push(topicOf(d0.by),"تم الإرسال",d0.item+" — من "+me+" ("+p+")",false);
+  if(!quiet)push(topicOf(d0.by),ST[s],d0.item+" — من "+me+" ("+p+")",false);
   return fin;
 }
 
@@ -531,31 +539,38 @@ document.addEventListener("click",async e=>{
       const p=ensureName();if(!p)return;
       const d0=docs.find(x=>x.id===b.dataset.id);if(!d0)return;
       const fin=await respondTo(d0,b.dataset.resp,p,false);
-      if(fin)toast("تم الإرسال وقفلت الطلبية");
+      if(fin)toast("الصنف غير متوفر وتم قفله");
+      else if(b.dataset.resp==="sent")toast("تم الإرسال، مستني استلام صاحب الطلبية");
     }
     else if(b.dataset.all){
       const g=GROUPS[b.dataset.gk];if(!g)return;
       const p=ensureName();if(!p)return;
       const s=b.dataset.all;
-      const todo=g.items.filter(d=>d.status!=="done"&&(d.targets||[]).includes(me));
+      const todo=g.items.filter(d=>d.status!=="done"&&(d.targets||[]).includes(me)&&((d.resp||{})[me]||{}).s!=="sent");
       let n=0;
       for(const d of todo){await respondTo(d,s,p,true);n++}
-      if(s==="sent"&&n)push(topicOf(g.items[0].by),"تم الإرسال",n+" أصناف — من "+me+" ("+p+")",false);
+      if(n)push(topicOf(g.items[0].by),ST[s],n+" أصناف — من "+me+" ("+p+")",false);
       toast("تم الرد على "+n+" أصناف");
     }
     else if("gclose" in b.dataset){
       const g=GROUPS[b.dataset.gk];if(!g)return;
-      const now=Date.now();
-      await Promise.all(g.items.filter(d=>d.status!=="done").map(d=>db.doc("requests/"+d.id).update({status:"done",doneAt:now})));
-      toast("تم قفل الطلبية");
+      const now=Date.now(),l=g.items.filter(d=>d.status!=="done"&&isSent(d));
+      await Promise.all(l.map(d=>db.doc("requests/"+d.id).update({status:"done",doneAt:now,rcv:true})));
+      toast("تم الاستلام");
     }
-    else if("gnotrcv" in b.dataset){
-      const g=GROUPS[b.dataset.gk];if(!g)return;
-      if(!confirm("مستلمتش الطلبية؟ هترجع مفتوحة وهنبلّغ اللي بعتها."))return;
-      await Promise.all(g.items.map(d=>db.doc("requests/"+d.id).update({status:"open",notRcv:true})));
-      const names=g.items.map(x=>x.item).join("، ");
-      (g.items[0].targets||[]).forEach(t=>push(topicOf(t),"⚠️ طلبية لم تُستلم",names+" — من "+me,true));
-      toast("اتبلّغوا إن الطلبية ماوصلتش");
+    else if("rcv" in b.dataset){
+      await db.doc("requests/"+b.dataset.id).update({status:"done",doneAt:Date.now(),rcv:true});
+      toast("تم الاستلام");
+    }
+    else if("norcv" in b.dataset){
+      const d=docs.find(x=>x.id===b.dataset.id);if(!d)return;
+      if(!confirm("مستلمتش الصنف؟ هيرجع للقسم المطلوب منه."))return;
+      const FP=firebase.firestore.FieldPath,FV=firebase.firestore.FieldValue,t=d.targets||[],args=[];
+      t.forEach(x=>{if(((d.resp||{})[x]||{}).s==="sent")args.push(new FP("resp",x),FV.delete())});
+      args.push("notRcv",true);
+      await fs.doc("requests/"+d.id).update(...args);
+      t.forEach(x=>push(topicOf(x),"⚠️ صنف لم يُستلم",d.item+" — من "+me,true));
+      toast("رجع الصنف للقسم المطلوب منه");
     }
     else if("gdel" in b.dataset){
       const g=GROUPS[b.dataset.gk];if(!g)return;
@@ -580,7 +595,8 @@ $("form").addEventListener("submit",async e=>{
   try{
     const note=$("note").value.trim(),urgent=$("urgent").getAttribute("aria-pressed")==="true",tg=[...targets],now=Date.now();
     lines.forEach(l=>{db.saveItem&&db.saveItem(l.item,l.unit).catch(()=>{})});
-    await Promise.all(lines.map(l=>db.collection("requests").add({item:l.item,qty:l.qty,unit:l.unit,targets:tg,note,urgent,by:me,person,createdAt:now,status:"open",resp:{}})));
+    /* طلبية منفصلة لكل جهة، فكل جهة تشوف أصنافها بس وتردّ وتتقفل لوحدها */
+    await Promise.all(tg.flatMap(t=>lines.map(l=>db.collection("requests").add({item:l.item,qty:l.qty,unit:l.unit,targets:[t],note,urgent,by:me,person,createdAt:now,status:"open",resp:{}}))));
     notifyPhone({lines,targets:tg,note,urgent,by:me});
     pend=[];drawPend();
     $("form").reset();$("pname").value=getName();$("urgent").setAttribute("aria-pressed","false");$("form").hidden=true;toast(lines.length>1?"تم إرسال "+lines.length+" أصناف":"تم إرسال الطلبية");
@@ -647,14 +663,15 @@ function start(){
   },err=>{chatErr=err&&err.code==="failed-precondition"?"المحادثة محتاجة إعداد من المدير (Index)":"تعذر تحميل المحادثة";if(tab==="chat")drawChat()}));
   firstSnap=true;
   const slow=setTimeout(()=>{if(firstSnap)$("list").innerHTML='<div class="empty"><b>مش قادر أوصل للبيانات</b>اتأكد من الإنترنت واستنى لحظة.</div>'},10000);
-  unsubs.push(fs.collection("requests").orderBy("createdAt","desc").limit(300).onSnapshot(snap=>{
+  /* استعلامين: الطلبيات اللي أنا باعتها + اللي مطلوبة مني. مفيش حد يقرأ طلبيات غيره */
+  const rq={a:{},b:{}},first={a:true,b:true};
+  const onReq=key=>snap=>{
     clearTimeout(slow);
-    docs=snap.docs.map(s=>({id:s.id,...s.data()}));
-    if(!firstSnap){
+    if(!first[key]&&key==="b"){
       for(const c of snap.docChanges()){
         if(c.type==="added"&&!c.doc.metadata.hasPendingWrites){
           const d=c.doc.data();
-          if(d.by!==me&&(d.targets||[]).includes(me)){
+          if(d.by!==me){
             unseen++;setTitle();$("badge").textContent=unseen;$("badge").hidden=false;
             const msg=`${d.urgent?"عاجل: ":""}${d.item} (${d.qty} ${d.unit}) من ${d.by}`;toast("طلبية جديدة: "+msg);beep();
             try{if(Notification.permission==="granted"&&document.hidden)new Notification("طلبية ناقصة جديدة",{body:msg,icon:"icon-192.png"})}catch(e){}
@@ -662,8 +679,16 @@ function start(){
         }
       }
     }
-    firstSnap=false;draw();
-  },err=>{$("list").innerHTML='<div class="empty"><b>مفيش صلاحية أو الاتصال انقطع</b>اتأكد إن الحساب مفعّل عند المدير.</div>'}));
+    first[key]=false;firstSnap=false;
+    rq[key]={};snap.docs.forEach(s=>{rq[key][s.id]=s.data()});
+    docs=Object.entries({...rq.a,...rq.b}).map(([id,v])=>({id,...v})).sort((x,y)=>y.createdAt-x.createdAt);
+    draw();
+  };
+  const reqErr=err=>{clearTimeout(slow);$("list").innerHTML=err&&err.code==="failed-precondition"
+    ?'<div class="empty"><b>محتاج إعداد Index</b>افتح الـ Console واضغط على رابط إنشاء الفهرس اللي ظاهر في الخطأ.</div>'
+    :'<div class="empty"><b>مفيش صلاحية أو الاتصال انقطع</b>اتأكد إن الحساب مفعّل عند المدير.</div>'};
+  unsubs.push(fs.collection("requests").where("by","==",me).orderBy("createdAt","desc").limit(300).onSnapshot(onReq("a"),reqErr));
+  unsubs.push(fs.collection("requests").where("targets","array-contains",me).orderBy("createdAt","desc").limit(300).onSnapshot(onReq("b"),reqErr));
 }
 (function(){
   if(!window.firebase||!window.FIREBASE_CONFIG||FIREBASE_CONFIG.apiKey.startsWith("ضع")){
