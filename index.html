@@ -227,7 +227,7 @@ const num=s=>Number(String(s).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".index
 const legacyPlaces=()=>Object.entries(LEGACY).map(([s,v])=>({name:v.name,email:s+"@"+EMAIL_DOMAIN,role:v.role}));
 let db=null, canWrite=true, me="", ME={}, tab="open", docs=[], firstSnap=true, firstMsg=true, firstChat=true, unseen=0, targets=new Set(), toastT=0;
 let supply=[], mins={}, msgs=[], chat=[], slines=[], pend=[], USERS=[], PL=legacyPlaces(), GROUPS={};
-let lp="", fs=null, unsubs=[];
+let lp="", fs=null, unsubs=[], reqErrCode="";
 let caud=new Set(), caudInit=false, chatErr="", MYEMAIL="";
 /* تم الإرسال من كل المطلوب منهم (ولو واحد على الأقل فعلاً بعت) = مستني استلام صاحب الطلبية */
 const isSent=d=>{const t=d.targets||[],r=d.resp||{};return t.length>0&&t.every(x=>r[x]&&(r[x].s==="sent"||r[x].s==="unavailable"))&&t.some(x=>r[x]&&r[x].s==="sent")};
@@ -459,6 +459,7 @@ function draw(){
   open.sort((a,b)=>(b.items.some(d=>d.urgent)?1:0)-(a.items.some(d=>d.urgent)?1:0));
   const show=tab==="done"?done:open;
   GROUPS={};show.forEach(g=>GROUPS[g.k]=g);
+  if(!show.length&&reqErrCode){$("list").innerHTML='<div class="empty"><b>مفيش صلاحية أو الاتصال انقطع</b>اتأكد إن الحساب مفعّل عند المدير ونشر القواعد الجديدة.<br><small>('+esc(reqErrCode)+')</small></div>';return}
   if(!show.length){
     $("list").innerHTML=tab!=="done"
       ?`<div class="empty"><b>مفيش طلبيات مفتوحة</b>أي طلبية جديدة هتظهر هنا عند القسم المعني فورًا.</div>`
@@ -679,16 +680,17 @@ function start(){
         }
       }
     }
-    first[key]=false;firstSnap=false;
+    first[key]=false;firstSnap=false;reqErrCode="";
     rq[key]={};snap.docs.forEach(s=>{rq[key][s.id]=s.data()});
     docs=Object.entries({...rq.a,...rq.b}).map(([id,v])=>({id,...v})).sort((x,y)=>y.createdAt-x.createdAt);
     draw();
   };
-  const reqErr=err=>{clearTimeout(slow);$("list").innerHTML=err&&err.code==="failed-precondition"
+  const reqErr=err=>{clearTimeout(slow);reqErrCode=(err&&err.code)||"error";drawReqErr()};
+  const drawReqErr=()=>{$("list").innerHTML=reqErrCode==="failed-precondition"
     ?'<div class="empty"><b>محتاج إعداد Index</b>افتح الـ Console واضغط على رابط إنشاء الفهرس اللي ظاهر في الخطأ.</div>'
-    :'<div class="empty"><b>مفيش صلاحية أو الاتصال انقطع</b>اتأكد إن الحساب مفعّل عند المدير.</div>'};
-  unsubs.push(fs.collection("requests").where("by","==",me).orderBy("createdAt","desc").limit(300).onSnapshot(onReq("a"),reqErr));
-  unsubs.push(fs.collection("requests").where("targets","array-contains",me).orderBy("createdAt","desc").limit(300).onSnapshot(onReq("b"),reqErr));
+    :'<div class="empty"><b>مفيش صلاحية أو الاتصال انقطع</b>اتأكد إن الحساب مفعّل عند المدير ونشر القواعد الجديدة.<br><small>('+esc(reqErrCode)+')</small></div>'};
+  unsubs.push(fs.collection("requests").where("by","==",me).onSnapshot(onReq("a"),reqErr));
+  unsubs.push(fs.collection("requests").where("targets","array-contains",me).onSnapshot(onReq("b"),reqErr));
 }
 (function(){
   if(!window.firebase||!window.FIREBASE_CONFIG||FIREBASE_CONFIG.apiKey.startsWith("ضع")){
