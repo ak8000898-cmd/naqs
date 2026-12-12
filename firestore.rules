@@ -41,7 +41,21 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    match /requests/{id} { allow read, write: if allowed(); }
+    // الطلبيات: كل قسم يشوف اللي باعته أو المطلوب منه بس. المدير يشوف الكل.
+    match /requests/{id} {
+      allow read: if isAdmin()
+        || (allowed() && (resource.data.by == myName() || myName() in resource.data.targets));
+      allow create: if isAdmin()
+        || (allowed() && request.resource.data.by == myName());
+      allow update: if isAdmin()
+        || (allowed()
+            && (resource.data.by == myName() || myName() in resource.data.targets)
+            && request.resource.data.by == resource.data.by
+            && request.resource.data.targets == resource.data.targets);
+      allow delete: if isAdmin()
+        || (allowed() && resource.data.by == myName());
+    }
+
     match /items/{id}    { allow read, write: if allowed(); }
     match /supply/{id}   { allow read: if allowed(); allow write: if isAdmin() || isSupply(); }
     match /stockmin/{id} { allow read: if allowed(); allow write: if isAdmin(); }
