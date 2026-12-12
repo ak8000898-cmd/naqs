@@ -195,10 +195,10 @@ textarea{min-height:80px;resize:vertical}
 <script src="firebase-config.js"></script>
 <script>
 const LEG_NAMES=["مكارم","الكورنيش","المخزن","التوريد"];
-const LEGACY={makarem:{name:"مكارم",role:"branch",targets:["الكورنيش","المخزن"]},corniche:{name:"الكورنيش",role:"branch",targets:["مكارم","المخزن"]},store:{name:"المخزن",role:"store",targets:["التوريد"]},supply:{name:"التوريد",role:"supply",targets:[]},admin:{name:"المدير",role:"admin",targets:[]}};
+const LEGACY={makarem:{name:"مكارم",role:"branch",targets:["الكورنيش","المخزن"]},corniche:{name:"الكورنيش",role:"branch",targets:["مكارم","المخزن"]},store:{name:"المخزن",role:"store",targets:["التوريد"]},supply:{name:"التوريد",role:"supply",targets:["المخزن"]},admin:{name:"المدير",role:"admin",targets:[]}};
 const LTOP={"مكارم":"kamouna-makarem-q8f3z1","الكورنيش":"kamouna-corniche-r5t2m9","المخزن":"kamouna-store-w7n4k6","التوريد":"kamouna-supply-y2c8h5","المدير":"kamouna-naqs-x7k2q9m4",admin:"kamouna-naqs-x7k2q9m4"};
 const RL={branch:"فرع",store:"مخزن",supply:"توريد",admin:"مدير"};
-const ST={available:"متوفر",unavailable:"غير متوفر",sent:"تم الإرسال"};
+const ST={prep:"جاري التحضير",available:"متوفر",unavailable:"غير متوفر",sent:"تم الإرسال"};
 const BASE_ITEMS=["خميرة","زيت أولين","استرتش","سيلفر","كاشير /ص","كاشير /ك","كاتشب جركن","زيت شورتن","خل","زيت 1 لتر","زيت 700 ملل","صابون","بطاطس زنجر","رومي مقلي","شيدر مقلي","بيض","كاتشب ظرف صغير","زبادي","صلصة","صلصة بيتزا","قشطة","كاتشب علب (ظرف كبير)","مشروم","برجر صغير","برجر كبير"];
 const UNITS=["باكو","برميل","بكرة","جركن","كرتونة","زجاجة","سرفيس","طبق","جرام","علبة","قطعة"];
 const $=id=>document.getElementById(id);
@@ -384,7 +384,7 @@ function dashData(){
   const PL=places();
   const now=Date.now(),from=range?now-range*864e5:0,rs=docs.filter(d=>d.createdAt>=from);
   const per={};PL.forEach(p=>per[p]={made:0,asked:0,replied:0,rt:0,rtn:0,pending:0,unav:0});
-  const items={},unav={},st={available:0,unavailable:0,sent:0,none:0};let tg=0,rp=0,rt=0,rtn=0;
+  const items={},unav={},st={prep:0,available:0,unavailable:0,sent:0,none:0};let tg=0,rp=0,rt=0,rtn=0;
   rs.forEach(d=>{
     if(per[d.by])per[d.by].made++;
     items[d.item]=(items[d.item]||0)+1;
@@ -407,7 +407,7 @@ function drawDash(){
   rs.forEach(d=>{const b=buckets.find(x=>x.k===new Date(d.createdAt).toDateString());if(b)b.n++});
   const mx=Math.max(1,...buckets.map(b=>b.n));
   const tot=Math.max(1,D.tg);
-  const seg=[["available","متوفر","var(--ok)"],["sent","تم الإرسال","var(--sent)"],["unavailable","غير متوفر","var(--no)"],["none","لم يرد","var(--line)"]];
+  const seg=[["prep","جاري التحضير","var(--warn)"],["available","متوفر","var(--ok)"],["sent","تم الإرسال","var(--sent)"],["unavailable","غير متوفر","var(--no)"],["none","لم يرد","var(--line)"]];
   const rows=PL.map(p=>{const x=per[p];return `<tr><td><b>${esc(p)}</b></td><td class="n">${x.made}</td><td class="n">${x.asked}</td><td class="n">${x.asked?Math.round(x.replied/x.asked*100):0}%</td><td class="n">${x.rtn?dur(x.rt/x.rtn):"—"}</td><td class="n">${x.pending}</td><td class="n">${x.unav}</td></tr>`}).join("");
   $("list").innerHTML=`
   <div class="rng">${[[7,"آخر 7 أيام"],[30,"آخر 30 يوم"],[0,"الكل"]].map(([v,l])=>`<button class="chip" data-range="${v}" aria-pressed="${range===v}">${l}</button>`).join("")}</div>
@@ -439,7 +439,7 @@ function drawControl(){
     const d0=g.items[0],t=d0.targets||[],n=g.items.length,gk=esc(g.k),open=isOpen(g);
     const doneAt=Math.max(0,...g.items.map(d=>d.doneAt||0));
     const urg=g.items.some(d=>d.urgent),nr=g.items.some(d=>d.notRcv);
-    const respLine=d=>{const r=d.resp||{};return t.map(p=>esc(p)+": "+(r[p]?ST[r[p].s]+(r[p].p?" ("+esc(r[p].p)+")":""):"لم يرد")).join(" · ")};
+    const respLine=d=>{const r=d.resp||{};return t.map(p=>esc(p)+": "+(r[p]?(ST[r[p].s]||"")+(r[p].p?" ("+esc(r[p].p)+")":""):"لم يرد")).join(" · ")};
     const title=n>1?"طلبية ("+n+" أصناف)":esc(d0.item)+" · "+esc(d0.qty)+" "+esc(d0.unit);
     const body=n>1
       ?g.items.map(d=>`<div class="it2"><b>${esc(d.item)}</b> · ${esc(d.qty)} ${esc(d.unit)}<div class="meta">${respLine(d)}</div></div>`).join("")
@@ -461,7 +461,7 @@ function exportCsv(){
   const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
   const f=t=>t?new Date(t).toLocaleString("ar-EG"):"";
   const rows=[["الصنف","الكمية","الوحدة","من","الشخص","مطلوب من","عاجل","الحالة","وقت الطلب","وقت القفل","الردود"]];
-  docs.forEach(d=>rows.push([d.item,d.qty,d.unit,d.by,d.person||"",(d.targets||[]).join(" / "),d.urgent?"نعم":"لا",d.status==="done"?"تمت":"مفتوحة",f(d.createdAt),f(d.doneAt),Object.entries(d.resp||{}).map(([p,r])=>p+": "+ST[r.s]+(r.p?" ("+r.p+")":"")).join(" | ")]));
+  docs.forEach(d=>rows.push([d.item,d.qty,d.unit,d.by,d.person||"",(d.targets||[]).join(" / "),d.urgent?"نعم":"لا",d.status==="done"?"تمت":"مفتوحة",f(d.createdAt),f(d.doneAt),Object.entries(d.resp||{}).map(([p,r])=>p+": "+(ST[r.s]||"")+(r.p?" ("+r.p+")":"")).join(" | ")]));
   const blob=new Blob(["\ufeff"+rows.map(r=>r.map(q).join(",")).join("\n")],{type:"text/csv;charset=utf-8"});
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="talabat-naqs.csv";document.body.appendChild(a);a.click();a.remove();
 }
@@ -471,6 +471,7 @@ const defTargets=role=>{
   const act=activeUsers();
   if(role==="branch")return new Set(act.filter(u=>u.role==="branch"||u.role==="store").map(u=>u.name));
   if(role==="store")return new Set(act.filter(u=>u.role==="supply").map(u=>u.name));
+  if(role==="supply")return new Set(act.filter(u=>u.role==="store").map(u=>u.name));
   return new Set();
 };
 function drawAcct(){
