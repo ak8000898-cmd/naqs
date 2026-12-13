@@ -219,7 +219,7 @@ const ITEM_ID=n=>n.replace(/\//g,"∕").trim();
 const fmt=n=>String(Math.round(n*100)/100);
 const ADMIN_EMAIL="admin@"+EMAIL_DOMAIN;
 let ADMIN_NAME="المدير", caud=new Set(), caudInit=false, MYEM="";
-let range=7, docs=[], unsubs=[], fs=null, supply=[], mins={}, unitOf={}, slines=[], itemDocs=[], msgsAll=[], chat=[], mset=new Set(), murgent=false, ctlTab="open", firstM=true, firstC=true, toastT=0, USERS=[], edit=null, atg=new Set(), vt="1", auth2=null, GROUPS={}, purchases=[], psel=new Set(), firstPu=true, ptabA="open", cleanDays=30, cleanList=[], cleanFull=false, stockAdj={}, counting=false, countRows=[], counts=[];
+let range=7, docs=[], unsubs=[], fs=null, supply=[], mins={}, unitOf={}, slines=[], itemDocs=[], msgsAll=[], chat=[], mset=new Set(), murgent=false, ctlTab="open", firstM=true, firstC=true, toastT=0, USERS=[], edit=null, atg=new Set(), vt="1", auth2=null, GROUPS={}, purchases=[], psel=new Set(), firstPu=true, ptabA="open", cleanDays=30, cleanList=[], cleanFull=false, stockAdj={}, counting=false, countRows=[], counts=[], countVals={}, countExtra=[];
 
 const activeUsers=()=>USERS.filter(u=>u.active!==false);
 const places=()=>{const l=activeUsers().filter(u=>u.role!=="admin").sort((a,b)=>(a.order||0)-(b.order||0)).map(u=>u.name);return l.length?l:LEG_NAMES};
@@ -320,6 +320,7 @@ async function doClean(){
   if(!confirm("تمسح "+(cleanFull?list.length+"+":list.length)+" طلبية منتهية أقدم من "+cleanDays+" يوم؟ لو لسه مصدّرتش نسخة دوس إلغاء وصدّر الأول. المسح مبيترجعش."))return;
   const STORE=roleName("store"),first={};
   supply.forEach(s=>{first[s.item]=Math.min(first[s.item]===undefined?Infinity:first[s.item],s.createdAt)});
+  Object.values(stockAdj).forEach(a=>{if(a&&a.item&&a.since!==undefined)first[a.item]=Math.min(first[a.item]===undefined?Infinity:first[a.item],a.since)});
   const inc=firebase.firestore.FieldValue.increment;
   try{
     for(let i=0;i<list.length;i+=300){
@@ -338,13 +339,24 @@ async function doClean(){
 
 /* ===== جرد المخزن ===== */
 const diffTxt=l=>l.diff===0?"مظبوط":(l.diff<0?"عجز "+fmt(-l.diff):"زيادة "+fmt(l.diff));
+function addCountRow(){
+  const it=($("cnitem").value||"").trim(),q=$("cnqty").value;
+  if(!it||!(Number(q)>=0)||q===""){alert("اكتب الصنف والكمية الفعلية");return}
+  if(!countExtra.some(e=>e.item===it))countExtra.push({item:it,unit:unitOf[it]||""});
+  countVals[it]=q;drawCount();
+}
 function drawCount(){
   const el=$("countbox");if(!el)return;
   if(counting){
+    const keep=($("cnote")||{}).value||"";
     countRows=stockRows();
-    el.innerHTML=`<h3>جرد المخزن</h3><p class="hint">اكتب الكمية الفعلية الموجودة. سيب الخانة فاضية لأي صنف مش هتعده. لما تحفظ، الرصيد بيتصحح للرقم الفعلي.</p>
-    <div class="tblw"><table><thead><tr><th>الصنف</th><th>المحسوب</th><th>الفعلي</th></tr></thead><tbody>${countRows.map((r,i)=>`<tr><td><b>${esc(r.item)}</b> <small class="meta">${esc(r.unit)}</small></td><td class="n">${fmt(r.bal)}</td><td><input class="mn" type="number" inputmode="decimal" min="0" step="any" data-cnt="${i}"></td></tr>`).join("")}</tbody></table></div>
-    <input id="cnote" placeholder="ملاحظة (اختياري)" style="margin-top:8px" autocomplete="off">
+    countExtra.forEach(e=>{if(!countRows.some(r=>r.item===e.item))countRows.push({item:e.item,unit:e.unit||"",bal:0})});
+    const tbl=countRows.length
+      ?`<div class="tblw"><table><thead><tr><th>الصنف</th><th>المحسوب</th><th>الفعلي</th></tr></thead><tbody>${countRows.map((r,i)=>`<tr><td><b>${esc(r.item)}</b> <small class="meta">${esc(r.unit)}</small></td><td class="n">${fmt(r.bal)}</td><td><input class="mn" type="number" inputmode="decimal" min="0" step="any" data-cnt="${i}" value="${esc(countVals[r.item]??"")}"></td></tr>`).join("")}</tbody></table></div>`
+      :'<p class="hint">مفيش أصناف متسجلة لسه. أضف الأصناف اللي عندك من الخانات اللي تحت واكتب كمياتها الفعلية، وهتبقى رصيد البداية.</p>';
+    el.innerHTML=`<h3>جرد المخزن</h3><p class="hint">اكتب الكمية الفعلية الموجودة. سيب الخانة فاضية لأي صنف مش هتعده. لما تحفظ، الرصيد بيتصحح للرقم الفعلي.</p>${tbl}
+    <div class="sf" style="margin-top:12px"><label>صنف مش في القايمة (أول جرد أو صنف جديد)</label><div class="row2"><input id="cnitem" list="sitems" placeholder="الصنف" autocomplete="off"><input id="cnqty" type="number" inputmode="decimal" min="0" step="any" placeholder="الفعلي"></div><button type="button" class="go alt" data-cadd>+ أضف للجرد</button></div>
+    <input id="cnote" value="${esc(keep)}" placeholder="ملاحظة (اختياري)" style="margin-top:8px" autocomplete="off">
     <div class="row2" style="margin-top:8px"><button type="button" class="go alt" data-ccancel>إلغاء</button><button type="button" class="go" data-csave>حفظ الجرد</button></div>`;
     return;
   }
@@ -352,21 +364,22 @@ function drawCount(){
     const bad=c.lines.filter(l=>l.diff!==0);
     return `<div class="cr"><b>جرد ${shortDT(c.createdAt)}</b> <small class="meta">· ${esc(c.by)} · ${c.lines.length} صنف</small>${c.note?`<div class="meta">${esc(c.note)}</div>`:""}${bad.length?bad.map(l=>`<div class="late"><span>${esc(l.item)} <small class="meta">محسوب ${fmt(l.expected)} ← فعلي ${fmt(l.actual)}</small></span><em style="color:${l.diff<0?"var(--no)":"var(--ok)"}">${diffTxt(l)}</em></div>`).join(""):'<div class="meta">كله مظبوط</div>'}</div>`;
   }).join("")||'<p class="hint">لسه مفيش جرود.</p>';
-  el.innerHTML=`<h3>جرد المخزن</h3><p class="hint">قارن الرصيد المحسوب بالموجود فعلاً. بيظهر العجز والزيادة، والرصيد بيتصحح.</p><button type="button" class="go" data-cstart>بدء جرد</button><h3 style="margin-top:14px">الجرود السابقة</h3>${hist}${counts.length?'<button type="button" class="exp" data-cexp style="margin-top:8px">تصدير الجرود (CSV)</button>':""}`;
+  el.innerHTML=`<h3>جرد المخزن</h3><p class="hint">قارن الرصيد المحسوب بالموجود فعلاً. بيظهر العجز والزيادة، والرصيد بيتصحح. أول مرة تقدر تضيف الأصناف اللي عندك وتكتب كمياتها كرصيد بداية.</p><button type="button" class="go" data-cstart>بدء جرد</button><h3 style="margin-top:14px">الجرود السابقة</h3>${hist}${counts.length?'<button type="button" class="exp" data-cexp style="margin-top:8px">تصدير الجرود (CSV)</button>':""}`;
 }
 async function saveCount(){
-  const el=$("countbox"),cur=stockRows(),b=fs.batch(),lines=[],inc=firebase.firestore.FieldValue.increment;
-  countRows.forEach((r,i)=>{
-    const inp=el.querySelector('[data-cnt="'+i+'"]');if(!inp||inp.value==="")return;
-    const actual=Number(inp.value);if(!(actual>=0))return;
-    const c=cur.find(x=>x.item===r.item)||r,expected=c.bal,diff=Math.round((actual-expected)*100)/100;
+  const cur=stockRows(),b=fs.batch(),lines=[],inc=firebase.firestore.FieldValue.increment;
+  countRows.forEach(r=>{
+    const v=countVals[r.item];if(v===undefined||v==="")return;
+    const actual=Number(v);if(!(actual>=0))return;
+    const c=cur.find(x=>x.item===r.item),expected=c?c.bal:0,diff=Math.round((actual-expected)*100)/100;
     lines.push({item:r.item,unit:r.unit||"",expected:Math.round(expected*100)/100,actual,diff});
-    if(diff!==0)b.set(fs.doc("stockadj/"+ITEM_ID(r.item)),{item:r.item,out:inc(-diff)},{merge:true});
+    if(diff!==0){const o={item:r.item,unit:r.unit||"",out:inc(-diff)};if(!c)o.since=Date.now();b.set(fs.doc("stockadj/"+ITEM_ID(r.item)),o,{merge:true})}
   });
   if(!lines.length){alert("اكتب كمية صنف واحد على الأقل");return}
-  b.set(fs.collection("stockcount").doc(),{by:ADMIN_NAME,createdAt:Date.now(),note:($("cnote").value||"").trim(),lines});
-  try{await b.commit();counting=false;drawCount();toast("اتحفظ الجرد وتصحح الرصيد")}catch(e){alert("تعذر الحفظ: "+(e.code||e.message))}
+  b.set(fs.collection("stockcount").doc(),{by:ADMIN_NAME,createdAt:Date.now(),note:(($("cnote")||{}).value||"").trim(),lines});
+  try{await b.commit();counting=false;countVals={};countExtra=[];drawCount();toast("اتحفظ الجرد وتصحح الرصيد")}catch(e){alert("تعذر الحفظ: "+(e.code||e.message))}
 }
+document.addEventListener("input",e=>{const t=e.target;if(t.dataset&&t.dataset.cnt!==undefined){const r=countRows[Number(t.dataset.cnt)];if(r)countVals[r.item]=t.value}});
 function exportCounts(){
   const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"',rows=[["التاريخ","بواسطة","الصنف","الوحدة","المحسوب","الفعلي","الفرق","ملاحظة"]];
   counts.forEach(c=>c.lines.forEach(l=>rows.push([new Date(c.createdAt).toLocaleString("ar-EG"),c.by,l.item,l.unit,l.expected,l.actual,l.diff,c.note||""])));
@@ -442,6 +455,7 @@ function stockRows(){
     x.in+=Number(s.qty)||0;
     x.first=Math.min(x.first,s.createdAt);
   });
+  Object.values(stockAdj).forEach(a=>{if(!a||!a.item)return;const x=m[a.item]||(m[a.item]={item:a.item,unit:a.unit||"",in:0,out:0,first:Infinity});if(a.since!==undefined)x.first=Math.min(x.first,a.since)});
   docs.forEach(d=>{
     if(!(d.targets||[]).includes(STORE))return;
     const r=(d.resp||{})[STORE];
@@ -714,8 +728,9 @@ async function rotateTopic(id){
 document.addEventListener("click",e=>{
   const b=e.target.closest("button");if(!b)return;
   const d=b.dataset;
-  if("cstart" in d){counting=true;drawCount();return}
-  if("ccancel" in d){counting=false;drawCount();return}
+  if("cstart" in d){counting=true;countVals={};countExtra=[];drawCount();return}
+  if("ccancel" in d){counting=false;countVals={};countExtra=[];drawCount();return}
+  if("cadd" in d){addCountRow();return}
   if("csave" in d){saveCount();return}
   if("cexp" in d){exportCounts();return}
   if("cscroll" in d){$("cleanbox").scrollIntoView({behavior:"smooth"});return}
