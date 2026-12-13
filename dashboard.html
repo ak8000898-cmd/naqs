@@ -133,6 +133,7 @@ textarea{min-height:80px;resize:vertical}
   </div>
 
   <div id="p1" hidden>
+    <div class="stockbox" id="pur" style="margin-top:12px"></div>
     <div class="list" id="list"><div class="empty"><b>جاري التحميل…</b></div></div>
     <div class="stockbox" id="ctl"></div>
   </div>
@@ -207,7 +208,7 @@ const ITEM_ID=n=>n.replace(/\//g,"∕").trim();
 const fmt=n=>String(Math.round(n*100)/100);
 const ADMIN_EMAIL="admin@"+EMAIL_DOMAIN;
 let ADMIN_NAME="المدير", caud=new Set(), caudInit=false, MYEM="";
-let range=7, docs=[], unsubs=[], fs=null, supply=[], mins={}, unitOf={}, slines=[], itemDocs=[], msgsAll=[], chat=[], mset=new Set(), murgent=false, ctlTab="open", firstM=true, firstC=true, toastT=0, USERS=[], edit=null, atg=new Set(), vt="1", auth2=null, GROUPS={};
+let range=7, docs=[], unsubs=[], fs=null, supply=[], mins={}, unitOf={}, slines=[], itemDocs=[], msgsAll=[], chat=[], mset=new Set(), murgent=false, ctlTab="open", firstM=true, firstC=true, toastT=0, USERS=[], edit=null, atg=new Set(), vt="1", auth2=null, GROUPS={}, purchases=[], psel=new Set(), firstPu=true;
 
 const activeUsers=()=>USERS.filter(u=>u.active!==false);
 const places=()=>{const l=activeUsers().filter(u=>u.role!=="admin").sort((a,b)=>(a.order||0)-(b.order||0)).map(u=>u.name);return l.length?l:LEG_NAMES};
@@ -246,6 +247,39 @@ function groupDocs(list){
     m.get(k).push(d);
   });
   return [...m.entries()].map(([k,items])=>({k,items}));
+}
+
+/* ===== طلبات الشراء من التوريد ===== */
+function drawPur(){
+  if(!fs)return;
+  const pstat=(o,i)=>{const x=(o.dec||{})[i];if(!x)return"pending";if(x.s==="approved"&&(o.ord||{})[i])return"ordered";return x.s};
+  const T={approved:["موافق عليه","var(--ok)"],rejected:["مرفوض","var(--no)"],ordered:["اتطلب من المورد","var(--sent)"]};
+  const pendN=purchases.filter(o=>o.lines.some((l,i)=>!(o.dec||{})[i])).length;
+  const cards=purchases.slice(0,12).map(o=>{
+    const hasPending=o.lines.some((l,i)=>!(o.dec||{})[i]);
+    const rows=o.lines.map((l,i)=>{
+      const st=pstat(o,i),k=o.id+"|"+i,r=((o.dec||{})[i]||{}).r;
+      return st==="pending"
+        ?`<div class="late"><span><b>${esc(l.item)}</b> × ${esc(l.qty)}</span><button type="button" class="chip" data-psel="${esc(k)}" aria-pressed="${psel.has(k)}">تحديد</button></div>`
+        :`<div class="late"><span>${esc(l.item)} × ${esc(l.qty)}${r?' <small class="meta">· '+esc(r)+'</small>':""}</span><em style="color:${T[st][1]}">${T[st][0]}</em></div>`;
+    }).join("");
+    const foot=hasPending?`<div class="foot2"><button type="button" data-papp="${esc(o.id)}">موافقة على المحدد</button><button type="button" data-pall="${esc(o.id)}">موافقة على الكل</button><button type="button" class="dl" data-prej="${esc(o.id)}">رفض المحدد</button></div>`:"";
+    return `<div class="cr"><b>من ${esc(o.by)}${o.person?" ("+esc(o.person)+")":""}</b>${hasPending?' 🔴':''}<div class="meta">${shortDT(o.createdAt)}${o.note?" · "+esc(o.note):""}</div>${rows}${foot}</div>`;
+  }).join("")||'<p class="hint">مفيش طلبات شراء لسه.</p>';
+  $("pur").innerHTML=`<div class="panel"><h3>طلبات الشراء من التوريد${pendN?" ("+pendN+" بانتظار قرارك)":""}</h3><p class="hint">حدد الأصناف اللي توافق عليها وبعدين دوس موافقة، والباقي اللي ترفضه بيرجع للتوريد بسببه.</p>${cards}</div>`;
+}
+async function decide(id,s,all){
+  const o=purchases.find(x=>x.id===id);if(!o)return;
+  const idx=o.lines.map((l,i)=>i).filter(i=>!(o.dec||{})[i]&&(all||psel.has(id+"|"+i)));
+  if(!idx.length){alert("حدد صنف الأول");return}
+  let r="";if(s==="rejected")r=(prompt("سبب الرفض (اختياري)")||"").trim();
+  const dec={};idx.forEach(i=>{dec[i]={s,t:Date.now(),...(r?{r}:{})}});
+  try{
+    await fs.doc("purchases/"+id).set({dec},{merge:true});
+    idx.forEach(i=>psel.delete(id+"|"+i));
+    push(topicOf(o.by),s==="approved"?"تمت الموافقة على طلب شراء":"تم رفض أصناف من طلب الشراء",idx.map(i=>o.lines[i].item).join("\n")+(r?"\nالسبب: "+r:""),false);
+    toast(s==="approved"?"تمت الموافقة":"تم الرفض");
+  }catch(e){alert("تعذر الحفظ")}
 }
 
 function showTab(n){
@@ -453,9 +487,9 @@ function drawControl(){
       <div class="foot2">${open?`<button type="button" data-gclose="${gk}">قفل</button>`:`<button type="button" data-greopen="${gk}">إعادة فتح</button>`}<button type="button" class="dl" data-gdel="${gk}">حذف</button></div></div>`;
   }).join("")||'<p class="hint">مفيش طلبيات.</p>';
   const custom=itemDocs.filter(i=>i.name&&!BASE_ITEMS.includes(i.name));
-  const its=custom.length?custom.map(i=>`<div class="sup"><span>${esc(i.name)} <small class="meta">${esc(i.unit||"")}</small></span><button type="button" data-delitem="${esc(i.id)}">حذف</button></div>`).join(""):'<p class="hint">مفيش أصناف مضافة.</p>';
+  const its=custom.length?custom.map(i=>`<div class="sup"><span>${esc(i.name)} <small class="meta">${esc(i.unit||"")}</small></span><span style="display:flex;gap:6px;align-items:center"><select data-iowner="${esc(i.id)}" style="width:auto;min-height:36px;padding:2px 8px"><option value="">بدون قسم</option>${places().map(p=>`<option ${i.owner===p?"selected":""}>${esc(p)}</option>`).join("")}</select><button type="button" data-delitem="${esc(i.id)}">حذف</button></span></div>`).join(""):'<p class="hint">مفيش أصناف مضافة.</p>';
   $("ctl").innerHTML=`<div class="panel"><h3>كل الطلبيات (تحكم كامل)</h3><div class="rng"><button type="button" class="chip" data-ctltab="open" aria-pressed="${ctlTab==="open"}">مفتوحة</button><button type="button" class="chip" data-ctltab="done" aria-pressed="${ctlTab==="done"}">تمت</button></div><div style="margin-top:8px">${cards}</div></div>
-  <div class="panel"><h3>الأصناف اللي الموظفين ضافوها</h3><p class="hint">الأصناف الأساسية ثابتة في الكود.</p>${its}</div>`;
+  <div class="panel"><h3>الأصناف اللي الموظفين ضافوها</h3><p class="hint">حدد القسم اللي عنده كل صنف، والطلبية هتروحله لوحدها. الأصناف الأساسية ثابتة في الكود.</p>${its}</div>`;
 }
 function exportCsv(){
   const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
@@ -573,6 +607,10 @@ async function rotateTopic(id){
 document.addEventListener("click",e=>{
   const b=e.target.closest("button");if(!b)return;
   const d=b.dataset;
+  if(d.psel){psel.has(d.psel)?psel.delete(d.psel):psel.add(d.psel);drawPur();return}
+  if(d.papp){decide(d.papp,"approved",false);return}
+  if(d.pall){decide(d.pall,"approved",true);return}
+  if(d.prej){decide(d.prej,"rejected",false);return}
   if(d.vtab){showTab(d.vtab);return}
   if(b.id==="csend"){sendChat();return}
   if(d.caud){caud.has(d.caud)?caud.delete(d.caud):caud.add(d.caud);drawCaud();return}
@@ -630,6 +668,7 @@ document.addEventListener("change",e=>{
     const item=i.dataset.mn,v=Number(i.value)||0;
     fs.doc("stockmin/"+ITEM_ID(item)).set({item,min:v}).catch(()=>alert("تعذر حفظ الحد الأدنى"));
   }
+  if(i.dataset&&i.dataset.iowner&&fs){fs.doc("items/"+i.dataset.iowner).set({owner:i.value},{merge:true}).catch(()=>alert("تعذر الحفظ"))}
   if(i.id==="arole"){if(!edit)atg=defTargets(i.value);drawAcct()}
 });
 document.addEventListener("input",e=>{if(e.target.id==="auser")drawAcct()});
@@ -647,7 +686,7 @@ function showLogin(msg){
   fs=firebase.firestore(app);
   auth.onAuthStateChanged(async u=>{
     unsubs.forEach(f=>{try{f()}catch(e){}});unsubs=[];
-    if(!u){docs=[];supply=[];mins={};msgsAll=[];chat=[];USERS=[];showLogin();return}
+    if(!u){docs=[];supply=[];purchases=[];mins={};msgsAll=[];chat=[];USERS=[];showLogin();return}
     const em=(u.email||"").toLowerCase();
     let prof=null;
     try{const s=await fs.doc("users/"+em).get();if(s.exists)prof=s.data()}catch(e){}
@@ -673,6 +712,15 @@ function showLogin(msg){
     unsubs.push(fs.collection("stockmin").onSnapshot(sn=>{
       mins={};sn.docs.forEach(s=>{const v=s.data();if(v.item)mins[v.item]=v});drawStock();
     },()=>{}));
+    firstPu=true;
+    unsubs.push(fs.collection("purchases").orderBy("createdAt","desc").limit(50).onSnapshot(sn=>{
+      purchases=sn.docs.map(x=>({id:x.id,...x.data()}));
+      if(!firstPu)sn.docChanges().forEach(c=>{
+        if(c.type==="added"&&!c.doc.metadata.hasPendingWrites){toast("طلب شراء جديد من "+c.doc.data().by);beep()}
+        if(c.type==="modified"&&!c.doc.metadata.hasPendingWrites&&Object.keys(c.doc.data().ord||{}).length)toast("التوريد: تم الطلب من المورد");
+      });
+      firstPu=false;drawPur();
+    },()=>{$("pur").innerHTML='<div class="empty"><b>مفيش صلاحية لطلبات الشراء</b>انشر قواعد Firebase الجديدة (Rules ← Publish).</div>'}));
     firstM=true;
     unsubs.push(fs.collection("messages").orderBy("createdAt","desc").limit(30).onSnapshot(sn=>{
       msgsAll=sn.docs.map(s=>({id:s.id,...s.data()}));
