@@ -65,6 +65,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    match /routes/{id}   { allow read: if allowed(); allow write: if isAdmin(); }
     match /items/{id}    { allow read, write: if allowed(); }
     match /supply/{id}   { allow read: if allowed(); allow write: if isAdmin() || isSupply(); }
     match /stockmin/{id} { allow read: if allowed(); allow write: if isAdmin(); }
