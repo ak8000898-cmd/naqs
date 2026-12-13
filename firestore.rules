@@ -20,6 +20,9 @@ service cloud.firestore {
     function isSupply() {
       return allowed() && (has() ? get(P()).data.role == 'supply' : em() == 'supply@naqs.app');
     }
+    function isStore() {
+      return allowed() && (has() ? get(P()).data.role == 'store' : em() == 'store@naqs.app');
+    }
     function myName() {
       return has() ? get(P()).data.name
         : em() == 'makarem@naqs.app' ? 'مكارم'
@@ -65,6 +68,13 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    match /stockadj/{id} { allow read: if allowed(); allow write: if isAdmin() || isStore(); }
+    // جرد المخزن: المخزن والمدير يسجّلوا، والمدير بس يحذف
+    match /stockcount/{id} {
+      allow read: if isAdmin() || isStore();
+      allow create: if isAdmin() || (isStore() && request.resource.data.by == myName());
+      allow delete: if isAdmin();
+    }
     match /routes/{id}   { allow read: if allowed(); allow write: if isAdmin(); }
     match /items/{id}    { allow read, write: if allowed(); }
     match /supply/{id}   { allow read: if allowed(); allow write: if isAdmin() || isSupply(); }
@@ -90,3 +100,4 @@ service cloud.firestore {
     }
   }
 }
+
