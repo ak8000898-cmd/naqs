@@ -336,7 +336,7 @@ async function doClean(){
   loadClean();
 }
 
-/* ===== جرد المخزن ===== 
+/* ===== جرد المخزن ===== */
 const diffTxt=l=>l.diff===0?"مظبوط":(l.diff<0?"عجز "+fmt(-l.diff):"زيادة "+fmt(l.diff));
 function drawCount(){
   const el=$("countbox");if(!el)return;
