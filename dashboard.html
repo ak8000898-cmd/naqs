@@ -128,7 +128,8 @@ textarea{min-height:80px;resize:vertical}
 
   <div class="vtabs" id="vtabs" hidden>
     <button type="button" class="chip" data-vtab="1" aria-pressed="true">المتابعة</button>
-    <button type="button" class="chip" data-vtab="2" aria-pressed="false">الرسائل والتوريد</button>
+    <button type="button" class="chip" data-vtab="2" aria-pressed="false">الرسائل</button>
+    <button type="button" class="chip" data-vtab="4" aria-pressed="false">المخزن</button>
     <button type="button" class="chip" data-vtab="3" aria-pressed="false">الحسابات</button>
   </div>
 
@@ -159,6 +160,9 @@ textarea{min-height:80px;resize:vertical}
       </div>
       <div id="mlist" style="margin-top:10px"></div>
     </div>
+  </div>
+
+  <div id="p4" class="stockbox" hidden>
     <div class="panel"><h3>توريد للمخزن</h3>
       <p class="hint">سجّل البضاعة اللي بتتورد للمخزن. بتزود رصيده، والمسحوب بيتخصم لوحده.</p>
       <div class="sf">
@@ -290,7 +294,7 @@ async function decide(id,s,all){
 
 function showTab(n){
   vt=n;
-  $("p1").hidden=n!=="1";$("p2").hidden=n!=="2";$("p3").hidden=n!=="3";
+  $("p1").hidden=n!=="1";$("p2").hidden=n!=="2";$("p3").hidden=n!=="3";$("p4").hidden=n!=="4";
   document.querySelectorAll("[data-vtab]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.vtab===n)));
   window.scrollTo(0,0);
 }
@@ -718,7 +722,7 @@ document.addEventListener("input",e=>{
 });
 
 function showLogin(msg){
-  $("login").hidden=false;$("logout").hidden=true;$("vtabs").hidden=true;$("p1").hidden=true;$("p2").hidden=true;$("p3").hidden=true;
+  $("login").hidden=false;$("logout").hidden=true;$("vtabs").hidden=true;$("p1").hidden=true;$("p2").hidden=true;$("p3").hidden=true;$("p4").hidden=true;
   if(msg){$("lerr").textContent=msg;$("lerr").hidden=false}else{$("lerr").hidden=true}
 }
 (function(){
