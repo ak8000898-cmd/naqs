@@ -150,6 +150,7 @@ input,select,textarea{width:100%;background:var(--bg);border:1px solid var(--lin
   <div id="msgs"></div>
   <div class="stats" id="stats"></div>
   <div class="place" id="stockpanel" hidden></div>
+  <div class="place" id="countbox" hidden></div>
   <div class="place" id="supbox" hidden>
     <h3>تسجيل توريد للمخزن</h3>
     <div class="sf">
@@ -265,7 +266,7 @@ const legacyPlaces=()=>Object.entries(LEGACY).map(([s,v])=>({name:v.name,email:s
 let db=null, canWrite=true, me="", ME={}, tab="open", docs=[], firstSnap=true, firstMsg=true, firstChat=true, unseen=0, targets=new Set(), toastT=0;
 let supply=[], mins={}, msgs=[], chat=[], slines=[], pend=[], USERS=[], PL=legacyPlaces(), GROUPS={};
 let lp="", fs=null, unsubs=[], reqErrCode="";
-let plines=[], purchases=[], firstP=true, ptab="open", ROUTE_RULES=[];
+let plines=[], purchases=[], firstP=true, ptab="open", ROUTE_RULES=[], stockAdj={}, counting=false, countRows=[], counts=[];
 let caud=new Set(), caudInit=false, chatErr="", MYEMAIL="";
 /* تم الإرسال من كل المطلوب منهم (ولو واحد على الأقل فعلاً بعت) = مستني استلام صاحب الطلبية */
 const isSent=d=>{const t=d.targets||[],r=d.resp||{};return t.length>0&&t.every(x=>r[x]&&(r[x].s==="sent"||r[x].s==="unavailable"))&&t.some(x=>r[x]&&r[x].s==="sent")};
@@ -384,8 +385,8 @@ function stockRows(){
     if(x&&r.t>=x.first)x.out+=Number(d.qty)||0;
   });
   return Object.values(m).map(x=>{
-    const bal=x.in-x.out, min=Number((mins[x.item]||{}).min)||0;
-    return {...x,bal,min};
+    const out=x.out+(Number((stockAdj[x.item]||{}).out)||0),bal=x.in-out,min=Number((mins[x.item]||{}).min)||0;
+    return {...x,out,bal,min};
   }).sort((a,b)=>a.bal-b.bal);
 }
 function drawStockPanel(){
@@ -453,6 +454,42 @@ async function addSupply(){
     toast("تم تسجيل التوريد");
   }catch(e){toast("تعذر الحفظ")}
   $("sadd").disabled=false;
+}
+
+/* ===== جرد المخزن ===== */
+const diffTxt=l=>l.diff===0?"مظبوط":(l.diff<0?"عجز "+fmt(-l.diff):"زيادة "+fmt(l.diff));
+function drawCount(){
+  const el=$("countbox");if(!el||ME.role!=="store")return;
+  if(counting){
+    countRows=stockRows();
+    el.innerHTML=`<h3>جرد المخزن</h3><p class="hint">اكتب الكمية الفعلية اللي موجودة على الرف. سيب الخانة فاضية لأي صنف مش هتعده. لما تحفظ، الرصيد بيتصحح.</p>
+    ${countRows.map((r,i)=>`<div class="late"><span>${esc(r.item)} <small class="meta">${esc(r.unit)}</small><br><small class="meta">المحسوب ${fmt(r.bal)}</small></span><input type="number" inputmode="decimal" min="0" step="any" data-cnt="${i}" placeholder="الفعلي" style="width:110px"></div>`).join("")||'<p class="meta">مفيش أصناف متسجلة لسه.</p>'}
+    <input id="cnote" placeholder="ملاحظة (اختياري)" style="margin-top:8px" autocomplete="off">
+    <div class="row2" style="margin-top:8px"><button type="button" class="gob alt" data-ccancel>إلغاء</button><button type="button" class="gob" data-csave>حفظ الجرد</button></div>`;
+    return;
+  }
+  const hist=counts.slice(0,3).map(c=>{
+    const bad=c.lines.filter(l=>l.diff!==0);
+    return `<div class="cr" style="padding:8px 0;border-bottom:1px solid var(--line)"><b>${shortDT(c.createdAt)}</b> <small class="meta">· ${c.lines.length} صنف</small>${bad.length?bad.map(l=>`<div class="late"><span>${esc(l.item)}</span><em style="color:${l.diff<0?"var(--no)":"var(--ok)"}">${diffTxt(l)}</em></div>`).join(""):'<div class="meta">كله مظبوط</div>'}</div>`;
+  }).join("");
+  el.innerHTML=`<h3>جرد المخزن</h3><button type="button" class="gob" data-cstart>بدء جرد</button>${hist?'<h3 style="margin-top:14px">آخر الجرود</h3>'+hist:""}`;
+}
+async function saveCount(){
+  const el=$("countbox"),cur=stockRows(),b=fs.batch(),lines=[],inc=firebase.firestore.FieldValue.increment;
+  countRows.forEach((r,i)=>{
+    const inp=el.querySelector('[data-cnt="'+i+'"]');if(!inp||inp.value==="")return;
+    const actual=Number(inp.value);if(!(actual>=0))return;
+    const c=cur.find(x=>x.item===r.item)||r,expected=c.bal,diff=Math.round((actual-expected)*100)/100;
+    lines.push({item:r.item,unit:r.unit||"",expected:Math.round(expected*100)/100,actual,diff});
+    if(diff!==0)b.set(fs.doc("stockadj/"+ITEM_ID(r.item)),{item:r.item,out:inc(-diff)},{merge:true});
+  });
+  if(!lines.length){toast("اكتب كمية صنف واحد على الأقل");return}
+  b.set(fs.collection("stockcount").doc(),{by:me,createdAt:Date.now(),note:($("cnote").value||"").trim(),lines});
+  try{
+    await b.commit();counting=false;drawCount();toast("اتحفظ الجرد وتصحح الرصيد");
+    const bad=lines.filter(l=>l.diff!==0);
+    adminTopics().forEach(t=>push(t,"جرد جديد من "+me,bad.length?bad.map(l=>l.item+": "+diffTxt(l)).join("\n"):"كله مظبوط",false));
+  }catch(e){toast("تعذر الحفظ")}
 }
 
 /* ===== طلبات الشراء الخارجية (التوريد ← المدير) ===== */
@@ -633,6 +670,9 @@ document.addEventListener("click",async e=>{
   }
   if(b.dataset.qid){replyMsg(b.dataset.qid,b.dataset.qtext);return}
   if(b.dataset.readmsg){fs.doc("messages/"+b.dataset.readmsg).update({read:true,readAt:Date.now()}).catch(()=>toast("تعذر الحفظ"));return}
+  if("cstart" in b.dataset){counting=true;drawCount();return}
+  if("ccancel" in b.dataset){counting=false;drawCount();return}
+  if("csave" in b.dataset){saveCount();return}
   if(b.dataset.ptab){ptab=b.dataset.ptab;drawPO();return}
   if(b.id==="pmore"){const c=pLine();if(c===false)return;if(!c){toast("اكتب صنف وكمية");return}plines.push(c);$("pitem").value="";$("pqty").value="";drawPL();$("pitem").focus();return}
   if(b.id==="psend"){sendPurchase();return}
@@ -730,7 +770,7 @@ refreshNew();setTitle();draw();
 
 function showLogin(msg){
   $("login").hidden=false;$("placebox").hidden=true;$("newbtn").hidden=true;
-  $("supbox").hidden=true;$("pobox").hidden=true;$("stockpanel").hidden=true;$("msgs").innerHTML="";$("chatbox").hidden=true;$("list").hidden=false;
+  $("supbox").hidden=true;$("countbox").hidden=true;$("pobox").hidden=true;$("stockpanel").hidden=true;$("msgs").innerHTML="";$("chatbox").hidden=true;$("list").hidden=false;
   me="";ME={};supply=[];purchases=[];plines=[];mins={};msgs=[];chat=[];USERS=[];drawLogin();
   $("list").innerHTML='<div class="empty"><b>سجّل الدخول</b>اختار مكانك وادخل كلمة المرور.</div>';$("stats").innerHTML="";$("cChat").textContent="";
   if(msg){$("lerr").textContent=msg;$("lerr").hidden=false}
@@ -740,6 +780,8 @@ function start(){
   $("newbtn").hidden=!(ME.targets||[]).length;
   $("supbox").hidden=ME.role!=="supply";
   $("pobox").hidden=ME.role!=="supply";
+  $("countbox").hidden=ME.role!=="store";counting=false;counts=[];
+  drawCount();
   drawPlaces();
   db={saveItem:(n,u,o)=>fs.doc("items/"+ITEM_ID(n)).set({name:n,unit:u,...(o?{owner:o}:{})},{merge:true}),doc:p=>({update:d=>fs.doc(p).set(d,{merge:true}),delete:()=>fs.doc(p).delete()}),
       collection:n=>({add:d=>fs.collection(n).add(d)})};
@@ -749,6 +791,8 @@ function start(){
   if(ME.role==="store"||ME.role==="supply"){
     unsubs.push(fs.collection("supply").orderBy("createdAt","desc").limit(500).onSnapshot(sn=>{supply=sn.docs.map(s=>({id:s.id,...s.data()}));draw();drawSupList()},()=>{}));
     unsubs.push(fs.collection("stockmin").onSnapshot(sn=>{mins={};sn.docs.forEach(s=>{const v=s.data();if(v.item)mins[v.item]=v});draw()},()=>{}));
+    if(ME.role==="store")unsubs.push(fs.collection("stockcount").orderBy("createdAt","desc").limit(10).onSnapshot(sn=>{counts=sn.docs.map(x=>({id:x.id,...x.data()}));if(!counting)drawCount()},()=>{}));
+    unsubs.push(fs.collection("stockadj").onSnapshot(sn=>{stockAdj={};sn.docs.forEach(s=>{const v=s.data();if(v.item)stockAdj[v.item]=v});draw()},()=>{}));
   }
   unsubs.push(fs.collection("routes").onSnapshot(sn=>{ROUTE_RULES=sn.docs.map(x=>x.data()).filter(v=>v.word&&v.owner);drawHint()},()=>{}));
   if(ME.role==="supply"){
