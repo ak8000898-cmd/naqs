@@ -29,13 +29,11 @@ service cloud.firestore {
         : 'المدير';
     }
 
-    // أسماء الأماكن للدخول (أسماء وإيميلات بس، من غير أي أسرار)
     match /places/{id} {
       allow read: if true;
       allow write: if isAdmin();
     }
 
-    // الحسابات: الاسم والنوع والصلاحيات وقناة الإشعارات
     match /users/{id} {
       allow read: if request.auth != null && (request.auth.token.email == id || allowed());
       allow write: if isAdmin();
@@ -54,6 +52,17 @@ service cloud.firestore {
             && request.resource.data.targets == resource.data.targets);
       allow delete: if isAdmin()
         || (allowed() && resource.data.by == myName());
+    }
+
+    // طلبات الشراء الخارجية: التوريد يبعت، المدير يوافق/يرفض (dec)، التوريد يسجّل الطلب من المورد (ord) بس.
+    match /purchases/{id} {
+      allow read: if isAdmin() || (isSupply() && resource.data.by == myName());
+      allow create: if isSupply() && request.resource.data.by == myName()
+        && !('dec' in request.resource.data) && !('ord' in request.resource.data);
+      allow update: if isAdmin()
+        || (isSupply() && resource.data.by == myName()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ord']));
+      allow delete: if isAdmin();
     }
 
     match /items/{id}    { allow read, write: if allowed(); }
@@ -80,3 +89,4 @@ service cloud.firestore {
     }
   }
 }
+
