@@ -247,6 +247,7 @@ function ownerOf(name){
   if(!name||!opts.length)return null;
   if(opts.length===1)return opts[0];
   const o=itemOwner[name];if(o&&opts.includes(o))return o;
+  const rl=ROUTE_RULES.find(r=>opts.includes(r.owner)&&name.includes(r.word));if(rl)return rl.owner;
   for(const [t,ws] of ROUTES){if(opts.includes(t)&&ws.some(w=>name.includes(w)))return t}
   const st=roleName("store");
   return opts.includes(st)?st:null;
@@ -264,7 +265,7 @@ const legacyPlaces=()=>Object.entries(LEGACY).map(([s,v])=>({name:v.name,email:s
 let db=null, canWrite=true, me="", ME={}, tab="open", docs=[], firstSnap=true, firstMsg=true, firstChat=true, unseen=0, targets=new Set(), toastT=0;
 let supply=[], mins={}, msgs=[], chat=[], slines=[], pend=[], USERS=[], PL=legacyPlaces(), GROUPS={};
 let lp="", fs=null, unsubs=[], reqErrCode="";
-let plines=[], purchases=[], firstP=true;
+let plines=[], purchases=[], firstP=true, ptab="open", ROUTE_RULES=[];
 let caud=new Set(), caudInit=false, chatErr="", MYEMAIL="";
 /* تم الإرسال من كل المطلوب منهم (ولو واحد على الأقل فعلاً بعت) = مستني استلام صاحب الطلبية */
 const isSent=d=>{const t=d.targets||[],r=d.resp||{};return t.length>0&&t.every(x=>r[x]&&(r[x].s==="sent"||r[x].s==="unavailable"))&&t.some(x=>r[x]&&r[x].s==="sent")};
@@ -461,14 +462,18 @@ function drawPL(){
   $("pend2").innerHTML=plines.map((l,i)=>`<div class="sup"><span>${esc(l.item)} — ${fmt(l.qty)}</span><button type="button" data-rmp="${i}">حذف</button></div>`).join("");
 }
 function drawPO(){
-  const list=purchases.slice().sort((a,b)=>b.createdAt-a.createdAt).slice(0,10);
-  $("polist").innerHTML=list.map(o=>{
+  const isDone=o=>o.lines.every((l,i)=>{const st=pstat(o,i);return st==="rejected"||st==="ordered"});
+  const all=purchases.slice().sort((a,b)=>b.createdAt-a.createdAt);
+  const openN=all.filter(o=>!isDone(o)).length;
+  const list=all.filter(o=>ptab==="done"?isDone(o):!isDone(o)).slice(0,15);
+  const tabs=`<div class="chips" style="margin-bottom:8px"><button type="button" class="chip" data-ptab="open" aria-pressed="${ptab==="open"}">مفتوحة${openN?" ("+openN+")":""}</button><button type="button" class="chip" data-ptab="done" aria-pressed="${ptab==="done"}">تمت</button></div>`;
+  $("polist").innerHTML=tabs+(list.map(o=>{
     const rows=o.lines.map((l,i)=>{
       const st=pstat(o,i),cls=st==="approved"?"available":st==="rejected"?"unavailable":st==="ordered"?"sent":"",r=((o.dec||{})[i]||{}).r;
       return `<div class="r ${cls}"><b>${esc(l.item)} × ${esc(l.qty)}</b><span class="st">${PST[st]}${r?" — "+esc(r):""}</span></div>`+(st==="approved"?`<button type="button" class="chip" data-pord="${esc(o.id)}|${i}">تم الطلب من المورد</button>`:"");
     }).join("");
     return `<div class="cr" style="padding:10px 0;border-bottom:1px solid var(--line)"><div class="meta">${shortDT(o.createdAt)}${o.note?" · "+esc(o.note):""}</div><div class="resp">${rows}</div></div>`;
-  }).join("")||'<p class="meta">لسه مفيش طلبات شراء.</p>';
+  }).join("")||(ptab==="done"?'<p class="meta">مفيش طلبات شراء منتهية.</p>':'<p class="meta">مفيش طلبات شراء مفتوحة.</p>'));
 }
 function pLine(){
   const it=$("pitem").value.trim(),qv=$("pqty").value,q=Number(qv);
@@ -628,6 +633,7 @@ document.addEventListener("click",async e=>{
   }
   if(b.dataset.qid){replyMsg(b.dataset.qid,b.dataset.qtext);return}
   if(b.dataset.readmsg){fs.doc("messages/"+b.dataset.readmsg).update({read:true,readAt:Date.now()}).catch(()=>toast("تعذر الحفظ"));return}
+  if(b.dataset.ptab){ptab=b.dataset.ptab;drawPO();return}
   if(b.id==="pmore"){const c=pLine();if(c===false)return;if(!c){toast("اكتب صنف وكمية");return}plines.push(c);$("pitem").value="";$("pqty").value="";drawPL();$("pitem").focus();return}
   if(b.id==="psend"){sendPurchase();return}
   if(b.dataset.rmp!==undefined){plines.splice(Number(b.dataset.rmp),1);drawPL();return}
@@ -744,6 +750,7 @@ function start(){
     unsubs.push(fs.collection("supply").orderBy("createdAt","desc").limit(500).onSnapshot(sn=>{supply=sn.docs.map(s=>({id:s.id,...s.data()}));draw();drawSupList()},()=>{}));
     unsubs.push(fs.collection("stockmin").onSnapshot(sn=>{mins={};sn.docs.forEach(s=>{const v=s.data();if(v.item)mins[v.item]=v});draw()},()=>{}));
   }
+  unsubs.push(fs.collection("routes").onSnapshot(sn=>{ROUTE_RULES=sn.docs.map(x=>x.data()).filter(v=>v.word&&v.owner);drawHint()},()=>{}));
   if(ME.role==="supply"){
     firstP=true;
     unsubs.push(fs.collection("purchases").where("by","==",me).onSnapshot(sn=>{
