@@ -134,6 +134,7 @@ textarea{min-height:80px;resize:vertical}
   </div>
 
   <div id="p1" hidden>
+    <div id="cleanbanner"></div>
     <div class="stockbox" id="pur" style="margin-top:12px"></div>
     <div class="list" id="list"><div class="empty"><b>جاري التحميل…</b></div></div>
     <div class="stockbox" id="ctl"></div>
@@ -141,6 +142,7 @@ textarea{min-height:80px;resize:vertical}
       <p class="hint">اكتب كلمة (مثلاً: مخلل) واختار القسم. كل صنف فيه الكلمة دي يروح له، وأي صنف جديد فيه الكلمة دي كمان.</p>
       <div class="sf"><input id="kw" placeholder="الكلمة" autocomplete="off"><select id="kwo"></select><div class="meta" id="kwc"></div><button type="button" class="go" id="kwgo">تطبيق</button></div>
     </div>
+    <div class="panel" id="cleanbox"></div>
   </div>
 
   <div id="p2" class="stockbox" hidden>
@@ -178,6 +180,7 @@ textarea{min-height:80px;resize:vertical}
         </div>
       </div>
     </div>
+    <div class="panel" id="countbox"></div>
     <div id="stockout" class="stockbox" style="margin-top:0"></div>
   </div>
 
@@ -216,7 +219,7 @@ const ITEM_ID=n=>n.replace(/\//g,"∕").trim();
 const fmt=n=>String(Math.round(n*100)/100);
 const ADMIN_EMAIL="admin@"+EMAIL_DOMAIN;
 let ADMIN_NAME="المدير", caud=new Set(), caudInit=false, MYEM="";
-let range=7, docs=[], unsubs=[], fs=null, supply=[], mins={}, unitOf={}, slines=[], itemDocs=[], msgsAll=[], chat=[], mset=new Set(), murgent=false, ctlTab="open", firstM=true, firstC=true, toastT=0, USERS=[], edit=null, atg=new Set(), vt="1", auth2=null, GROUPS={}, purchases=[], psel=new Set(), firstPu=true, ptabA="open";
+let range=7, docs=[], unsubs=[], fs=null, supply=[], mins={}, unitOf={}, slines=[], itemDocs=[], msgsAll=[], chat=[], mset=new Set(), murgent=false, ctlTab="open", firstM=true, firstC=true, toastT=0, USERS=[], edit=null, atg=new Set(), vt="1", auth2=null, GROUPS={}, purchases=[], psel=new Set(), firstPu=true, ptabA="open", cleanDays=30, cleanList=[], cleanFull=false, stockAdj={}, counting=false, countRows=[], counts=[];
 
 const activeUsers=()=>USERS.filter(u=>u.active!==false);
 const places=()=>{const l=activeUsers().filter(u=>u.role!=="admin").sort((a,b)=>(a.order||0)-(b.order||0)).map(u=>u.name);return l.length?l:LEG_NAMES};
@@ -290,6 +293,85 @@ async function decide(id,s,all){
     push(topicOf(o.by),s==="approved"?"تمت الموافقة على طلب شراء":"تم رفض أصناف من طلب الشراء",idx.map(i=>o.lines[i].item).join("\n")+(r?"\nالسبب: "+r:""),false);
     toast(s==="approved"?"تمت الموافقة":"تم الرفض");
   }catch(e){alert("تعذر الحفظ")}
+}
+
+/* ===== تنظيف الطلبيات القديمة ===== */
+async function loadClean(){
+  if(!fs)return;
+  const cutoff=Date.now()-cleanDays*864e5;
+  try{
+    const sn=await fs.collection("requests").where("doneAt","<",cutoff).limit(500).get();
+    cleanList=sn.docs.map(x=>({id:x.id,...x.data()})).filter(x=>x.status==="done");
+    cleanFull=sn.size>=500;
+  }catch(e){cleanList=[];cleanFull=false}
+  drawClean();
+}
+function drawClean(){
+  const n=cleanList.length,txt=cleanFull?n+"+":String(n);
+  $("cleanbanner").innerHTML=n?`<div class="notice" style="margin-top:12px">فيه ${txt} طلبية منتهية أقدم من ${cleanDays} يوم. <button type="button" class="chip" data-cscroll style="margin-inline-start:8px">تنظيف</button></div>`:"";
+  $("cleanbox").innerHTML=`<h3>تنظيف الطلبيات القديمة</h3><p class="hint">بيمسح الطلبيات المنتهية بس. المفتوحة وغير المستلمة عمرها ما بتتمسح. صدّر نسخة Excel الأول، لأن التقارير بتبدأ من بعد المسح. رصيد المخزن بيتحفظ لوحده قبل المسح.</p>
+  <div class="rng">${[7,30,90].map(v=>`<button type="button" class="chip" data-cdays="${v}" aria-pressed="${cleanDays===v}">أقدم من ${v} يوم</button>`).join("")}</div>
+  <div class="meta" style="margin:8px 0">${n?txt+" طلبية منتهية جاهزة للمسح":"مفيش طلبيات منتهية بالعمر ده"}</div>
+  <div class="row2"><button type="button" class="go alt" data-cexport ${n?"":"disabled"}>تصدير نسخة (CSV)</button><button type="button" class="go" data-cdel ${n?"":"disabled"} style="background:var(--no);border-color:var(--no);color:#fff">مسح</button></div>`;
+}
+async function doClean(){
+  const list=cleanList.slice();
+  if(!list.length)return;
+  if(!confirm("تمسح "+(cleanFull?list.length+"+":list.length)+" طلبية منتهية أقدم من "+cleanDays+" يوم؟ لو لسه مصدّرتش نسخة دوس إلغاء وصدّر الأول. المسح مبيترجعش."))return;
+  const STORE=roleName("store"),first={};
+  supply.forEach(s=>{first[s.item]=Math.min(first[s.item]===undefined?Infinity:first[s.item],s.createdAt)});
+  const inc=firebase.firestore.FieldValue.increment;
+  try{
+    for(let i=0;i<list.length;i+=300){
+      const chunk=list.slice(i,i+300),adj={},b=fs.batch();
+      chunk.forEach(x=>{
+        if((x.targets||[]).includes(STORE)){const r=(x.resp||{})[STORE],f=first[x.item];if(r&&r.s==="sent"&&f!==undefined&&r.t>=f)adj[x.item]=(adj[x.item]||0)+(Number(x.qty)||0)}
+        b.delete(fs.doc("requests/"+x.id));
+      });
+      Object.entries(adj).forEach(([item,q])=>b.set(fs.doc("stockadj/"+ITEM_ID(item)),{item,out:inc(q)},{merge:true}));
+      await b.commit();
+    }
+    toast("اتمسح "+list.length+" طلبية");
+  }catch(e){alert("تعذر المسح: "+(e.code||e.message))}
+  loadClean();
+}
+
+/* ===== جرد المخزن ===== 
+const diffTxt=l=>l.diff===0?"مظبوط":(l.diff<0?"عجز "+fmt(-l.diff):"زيادة "+fmt(l.diff));
+function drawCount(){
+  const el=$("countbox");if(!el)return;
+  if(counting){
+    countRows=stockRows();
+    el.innerHTML=`<h3>جرد المخزن</h3><p class="hint">اكتب الكمية الفعلية الموجودة. سيب الخانة فاضية لأي صنف مش هتعده. لما تحفظ، الرصيد بيتصحح للرقم الفعلي.</p>
+    <div class="tblw"><table><thead><tr><th>الصنف</th><th>المحسوب</th><th>الفعلي</th></tr></thead><tbody>${countRows.map((r,i)=>`<tr><td><b>${esc(r.item)}</b> <small class="meta">${esc(r.unit)}</small></td><td class="n">${fmt(r.bal)}</td><td><input class="mn" type="number" inputmode="decimal" min="0" step="any" data-cnt="${i}"></td></tr>`).join("")}</tbody></table></div>
+    <input id="cnote" placeholder="ملاحظة (اختياري)" style="margin-top:8px" autocomplete="off">
+    <div class="row2" style="margin-top:8px"><button type="button" class="go alt" data-ccancel>إلغاء</button><button type="button" class="go" data-csave>حفظ الجرد</button></div>`;
+    return;
+  }
+  const hist=counts.slice(0,5).map(c=>{
+    const bad=c.lines.filter(l=>l.diff!==0);
+    return `<div class="cr"><b>جرد ${shortDT(c.createdAt)}</b> <small class="meta">· ${esc(c.by)} · ${c.lines.length} صنف</small>${c.note?`<div class="meta">${esc(c.note)}</div>`:""}${bad.length?bad.map(l=>`<div class="late"><span>${esc(l.item)} <small class="meta">محسوب ${fmt(l.expected)} ← فعلي ${fmt(l.actual)}</small></span><em style="color:${l.diff<0?"var(--no)":"var(--ok)"}">${diffTxt(l)}</em></div>`).join(""):'<div class="meta">كله مظبوط</div>'}</div>`;
+  }).join("")||'<p class="hint">لسه مفيش جرود.</p>';
+  el.innerHTML=`<h3>جرد المخزن</h3><p class="hint">قارن الرصيد المحسوب بالموجود فعلاً. بيظهر العجز والزيادة، والرصيد بيتصحح.</p><button type="button" class="go" data-cstart>بدء جرد</button><h3 style="margin-top:14px">الجرود السابقة</h3>${hist}${counts.length?'<button type="button" class="exp" data-cexp style="margin-top:8px">تصدير الجرود (CSV)</button>':""}`;
+}
+async function saveCount(){
+  const el=$("countbox"),cur=stockRows(),b=fs.batch(),lines=[],inc=firebase.firestore.FieldValue.increment;
+  countRows.forEach((r,i)=>{
+    const inp=el.querySelector('[data-cnt="'+i+'"]');if(!inp||inp.value==="")return;
+    const actual=Number(inp.value);if(!(actual>=0))return;
+    const c=cur.find(x=>x.item===r.item)||r,expected=c.bal,diff=Math.round((actual-expected)*100)/100;
+    lines.push({item:r.item,unit:r.unit||"",expected:Math.round(expected*100)/100,actual,diff});
+    if(diff!==0)b.set(fs.doc("stockadj/"+ITEM_ID(r.item)),{item:r.item,out:inc(-diff)},{merge:true});
+  });
+  if(!lines.length){alert("اكتب كمية صنف واحد على الأقل");return}
+  b.set(fs.collection("stockcount").doc(),{by:ADMIN_NAME,createdAt:Date.now(),note:($("cnote").value||"").trim(),lines});
+  try{await b.commit();counting=false;drawCount();toast("اتحفظ الجرد وتصحح الرصيد")}catch(e){alert("تعذر الحفظ: "+(e.code||e.message))}
+}
+function exportCounts(){
+  const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"',rows=[["التاريخ","بواسطة","الصنف","الوحدة","المحسوب","الفعلي","الفرق","ملاحظة"]];
+  counts.forEach(c=>c.lines.forEach(l=>rows.push([new Date(c.createdAt).toLocaleString("ar-EG"),c.by,l.item,l.unit,l.expected,l.actual,l.diff,c.note||""])));
+  const blob=new Blob(["\ufeff"+rows.map(r=>r.map(q).join(",")).join("\n")],{type:"text/csv;charset=utf-8"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="gard-makhzan.csv";document.body.appendChild(a);a.click();a.remove();
 }
 
 function showTab(n){
@@ -368,8 +450,8 @@ function stockRows(){
     if(x&&r.t>=x.first)x.out+=Number(d.qty)||0;
   });
   return Object.values(m).map(x=>{
-    const bal=x.in-x.out, min=Number((mins[x.item]||{}).min)||0;
-    return {...x,bal,min};
+    const out=x.out+(Number((stockAdj[x.item]||{}).out)||0),bal=x.in-out,min=Number((mins[x.item]||{}).min)||0;
+    return {...x,out,bal,min};
   }).sort((a,b)=>(b.bal<=b.min)-(a.bal<=a.min)||a.bal-b.bal||a.item.localeCompare(b.item,"ar"));
 }
 const STOPW=new Set(["ع","علبه","علبة","كيس","طبق","نص","ربع","كيلو","بوله","بولة","مربع","سرفيس","كرتونة","جركن","باكو","برميل","بكرة","زجاجة","جرام","قطعة","علب","كراتين"]);
@@ -516,11 +598,11 @@ function drawControl(){
   $("ctl").innerHTML=`<div class="panel"><h3>كل الطلبيات (تحكم كامل)</h3><div class="rng"><button type="button" class="chip" data-ctltab="open" aria-pressed="${ctlTab==="open"}">مفتوحة</button><button type="button" class="chip" data-ctltab="done" aria-pressed="${ctlTab==="done"}">تمت</button></div><div style="margin-top:8px">${cards}</div></div>
   <div class="panel"><h3>الأصناف اللي الموظفين ضافوها</h3><p class="hint">حدد القسم اللي عنده كل صنف، والطلبية هتروحله لوحدها. الأصناف الأساسية ثابتة في الكود.</p>${its}</div>`;
 }
-function exportCsv(){
+function exportCsv(list){list=list||docs;
   const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
   const f=t=>t?new Date(t).toLocaleString("ar-EG"):"";
   const rows=[["الصنف","الكمية","الوحدة","من","الشخص","مطلوب من","عاجل","الحالة","وقت الطلب","وقت القفل","الردود"]];
-  docs.forEach(d=>rows.push([d.item,d.qty,d.unit,d.by,d.person||"",(d.targets||[]).join(" / "),d.urgent?"نعم":"لا",d.status==="done"?"تمت":"مفتوحة",f(d.createdAt),f(d.doneAt),Object.entries(d.resp||{}).map(([p,r])=>p+": "+(ST[r.s]||"")+(r.p?" ("+r.p+")":"")).join(" | ")]));
+  list.forEach(d=>rows.push([d.item,d.qty,d.unit,d.by,d.person||"",(d.targets||[]).join(" / "),d.urgent?"نعم":"لا",d.status==="done"?"تمت":"مفتوحة",f(d.createdAt),f(d.doneAt),Object.entries(d.resp||{}).map(([p,r])=>p+": "+(ST[r.s]||"")+(r.p?" ("+r.p+")":"")).join(" | ")]));
   const blob=new Blob(["\ufeff"+rows.map(r=>r.map(q).join(",")).join("\n")],{type:"text/csv;charset=utf-8"});
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="talabat-naqs.csv";document.body.appendChild(a);a.click();a.remove();
 }
@@ -632,6 +714,14 @@ async function rotateTopic(id){
 document.addEventListener("click",e=>{
   const b=e.target.closest("button");if(!b)return;
   const d=b.dataset;
+  if("cstart" in d){counting=true;drawCount();return}
+  if("ccancel" in d){counting=false;drawCount();return}
+  if("csave" in d){saveCount();return}
+  if("cexp" in d){exportCounts();return}
+  if("cscroll" in d){$("cleanbox").scrollIntoView({behavior:"smooth"});return}
+  if(d.cdays){cleanDays=Number(d.cdays);loadClean();return}
+  if("cexport" in d){exportCsv(cleanList);return}
+  if("cdel" in d){doClean();return}
   if(d.patab){ptabA=d.patab;drawPur();return}
   if(d.psel){psel.has(d.psel)?psel.delete(d.psel):psel.add(d.psel);drawPur();return}
   if(d.papp){decide(d.papp,"approved",false);return}
@@ -734,7 +824,7 @@ function showLogin(msg){
   fs=firebase.firestore(app);
   auth.onAuthStateChanged(async u=>{
     unsubs.forEach(f=>{try{f()}catch(e){}});unsubs=[];
-    if(!u){docs=[];supply=[];purchases=[];mins={};msgsAll=[];chat=[];USERS=[];showLogin();return}
+    if(!u){docs=[];supply=[];purchases=[];cleanList=[];stockAdj={};mins={};msgsAll=[];chat=[];USERS=[];showLogin();return}
     const em=(u.email||"").toLowerCase();
     let prof=null;
     try{const s=await fs.doc("users/"+em).get();if(s.exists)prof=s.data()}catch(e){}
@@ -760,6 +850,10 @@ function showLogin(msg){
     unsubs.push(fs.collection("stockmin").onSnapshot(sn=>{
       mins={};sn.docs.forEach(s=>{const v=s.data();if(v.item)mins[v.item]=v});drawStock();
     },()=>{}));
+    unsubs.push(fs.collection("stockadj").onSnapshot(sn=>{stockAdj={};sn.docs.forEach(s=>{const v=s.data();if(v.item)stockAdj[v.item]=v});drawStock()},()=>{}));
+    loadClean();
+    unsubs.push(fs.collection("stockcount").orderBy("createdAt","desc").limit(20).onSnapshot(sn=>{counts=sn.docs.map(x=>({id:x.id,...x.data()}));if(!counting)drawCount()},()=>{}));
+    drawCount();
     firstPu=true;
     unsubs.push(fs.collection("purchases").orderBy("createdAt","desc").limit(50).onSnapshot(sn=>{
       purchases=sn.docs.map(x=>({id:x.id,...x.data()}));
