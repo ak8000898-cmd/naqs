@@ -167,6 +167,22 @@ input,select,textarea{width:100%;background:var(--bg);border:1px solid var(--lin
     <div id="suplist" style="margin-top:10px"></div>
   </div>
 
+  <div class="place" id="pobox" hidden>
+    <h3>طلب شراء من المدير (نواقص خارجية)</h3>
+    <div class="sf">
+      <div><label for="pitem">الصنف</label><input id="pitem" list="sitems" placeholder="اكتب أو اختار الصنف" autocomplete="off"></div>
+      <div><label for="pqty">الكمية</label><input id="pqty" type="number" inputmode="decimal" min="0" step="any"></div>
+      <div id="pend2"></div>
+      <div><label for="pnote">ملاحظة للمدير (اختياري)</label><input id="pnote" autocomplete="off"></div>
+      <div class="row2">
+        <button type="button" class="gob alt" id="pmore">+ صنف تاني</button>
+        <button type="button" class="gob" id="psend">إرسال للمدير</button>
+      </div>
+    </div>
+    <h3 style="margin-top:16px">طلبات الشراء اللي بعتها</h3>
+    <div id="polist"></div>
+  </div>
+
   <button class="newbtn" id="newbtn" type="button">+ طلبية ناقصة جديدة</button>
 
   <form id="form" hidden autocomplete="off">
@@ -176,6 +192,7 @@ input,select,textarea{width:100%;background:var(--bg);border:1px solid var(--lin
       <label for="item">الصنف</label>
       <input id="item" list="items" placeholder="اكتب أو اختار الصنف">
       <datalist id="items"></datalist>
+      <div id="ihint" hidden style="margin-top:8px;background:var(--sent-bg);color:var(--sent);border-radius:10px;padding:8px 12px;font-size:.88rem"></div>
     </div>
     <div class="row2">
       <div style="grid-column:1/-1"><label for="qty">الكمية</label><input id="qty" type="number" inputmode="decimal" min="0" step="any"></div>
@@ -183,8 +200,9 @@ input,select,textarea{width:100%;background:var(--bg);border:1px solid var(--lin
     </div>
     <button type="button" id="addline">+ أضف الصنف للقائمة وأكتب صنف تاني</button>
     <div class="pend" id="pending"></div>
-    <div>
-      <label>مطلوب من</label>
+    <div class="meta" id="psum"></div>
+    <div id="tgw">
+      <label>للأصناف اللي قسمها مش معروف (اختياري)</label>
       <div class="chips" id="targets"></div>
     </div>
     <div><label for="note">ملاحظة (اختياري)</label><input id="note" placeholder="مثال: ضروري قبل الورديه"></div>
@@ -221,6 +239,23 @@ const BTNS=["prep","unavailable","sent"];
 const $=id=>document.getElementById(id);
 const ITEM_ID=n=>n.replace(/\//g,"∕").trim();
 const BASE_ITEMS=ITEMS.slice();
+const itemOwner={};
+/* قواعد التوزيع التلقائي: الكلمة اللي في اسم الصنف تحدد القسم. غيّرها هنا لو احتجت */
+const ROUTES=[["مكارم",["فول","بول","مربع","سرفيس","جبن","بابا","غنوج","مسقع"]],["الكورنيش",["عيش","دقيق"]]];
+function ownerOf(name){
+  const opts=ME.targets||[];name=(name||"").trim();
+  if(!name||!opts.length)return null;
+  if(opts.length===1)return opts[0];
+  const o=itemOwner[name];if(o&&opts.includes(o))return o;
+  for(const [t,ws] of ROUTES){if(opts.includes(t)&&ws.some(w=>name.includes(w)))return t}
+  const st=roleName("store");
+  return opts.includes(st)?st:null;
+}
+function drawHint(){
+  const n=$("item").value.trim(),o=n?ownerOf(n):null,multi=(ME.targets||[]).length>1;
+  $("ihint").hidden=!(o&&multi);
+  $("ihint").textContent=o?"الصنف ده هيروح لـ "+o:"";
+}
 const unitOf={};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt=n=>String(Math.round(n*100)/100);
@@ -229,6 +264,7 @@ const legacyPlaces=()=>Object.entries(LEGACY).map(([s,v])=>({name:v.name,email:s
 let db=null, canWrite=true, me="", ME={}, tab="open", docs=[], firstSnap=true, firstMsg=true, firstChat=true, unseen=0, targets=new Set(), toastT=0;
 let supply=[], mins={}, msgs=[], chat=[], slines=[], pend=[], USERS=[], PL=legacyPlaces(), GROUPS={};
 let lp="", fs=null, unsubs=[], reqErrCode="";
+let plines=[], purchases=[], firstP=true;
 let caud=new Set(), caudInit=false, chatErr="", MYEMAIL="";
 /* تم الإرسال من كل المطلوب منهم (ولو واحد على الأقل فعلاً بعت) = مستني استلام صاحب الطلبية */
 const isSent=d=>{const t=d.targets||[],r=d.resp||{};return t.length>0&&t.every(x=>r[x]&&(r[x].s==="sent"||r[x].s==="unavailable"))&&t.some(x=>r[x]&&r[x].s==="sent")};
@@ -277,7 +313,8 @@ function drawItems(){
   $("qwrap").hidden=!top.length;
 }
 drawItems();
-$("item").addEventListener("change",()=>{const n=$("item").value.trim(),u=unitOf[n];if(u)$("unit").value=u;const l=myHist().last[n];if(l&&!$("qty").value)$("qty").value=l.q});
+$("item").addEventListener("change",()=>{const n=$("item").value.trim(),u=unitOf[n];if(u)$("unit").value=u;const l=myHist().last[n];if(l&&!$("qty").value)$("qty").value=l.q;drawHint()});
+$("item").addEventListener("input",drawHint);
 $("sitem").addEventListener("change",()=>{const u=unitOf[$("sitem").value.trim()];if(u)$("sunit").value=u});
 $("unit").innerHTML='<option value=""></option>';
 $("sunit").innerHTML=$("unit").innerHTML;
@@ -297,7 +334,7 @@ function drawTargets(){setTimeout(drawItems,0);
   const act=new Set(activeUsers().map(u=>u.name));
   const opts=(ME.targets||[]).filter(t=>!USERS.length||act.has(t));
   targets=new Set([...targets].filter(t=>opts.includes(t)));
-  if(!targets.size)opts.forEach(o=>targets.add(o));
+  $("tgw").hidden=opts.length<2;
   $("targets").innerHTML=opts.map(p=>`<button type="button" class="chip" data-target="${esc(p)}" aria-pressed="${targets.has(p)}">${esc(p)}</button>`).join("");
 }
 function ready(){return db&&canWrite&&me}
@@ -417,6 +454,41 @@ async function addSupply(){
   $("sadd").disabled=false;
 }
 
+/* ===== طلبات الشراء الخارجية (التوريد ← المدير) ===== */
+const PST={pending:"بانتظار موافقة المدير",approved:"موافق عليه، اطلبه من المورد",rejected:"مرفوض",ordered:"اتطلب من المورد"};
+const pstat=(o,i)=>{const d=(o.dec||{})[i];if(!d)return"pending";if(d.s==="approved"&&(o.ord||{})[i])return"ordered";return d.s};
+function drawPL(){
+  $("pend2").innerHTML=plines.map((l,i)=>`<div class="sup"><span>${esc(l.item)} — ${fmt(l.qty)}</span><button type="button" data-rmp="${i}">حذف</button></div>`).join("");
+}
+function drawPO(){
+  const list=purchases.slice().sort((a,b)=>b.createdAt-a.createdAt).slice(0,10);
+  $("polist").innerHTML=list.map(o=>{
+    const rows=o.lines.map((l,i)=>{
+      const st=pstat(o,i),cls=st==="approved"?"available":st==="rejected"?"unavailable":st==="ordered"?"sent":"",r=((o.dec||{})[i]||{}).r;
+      return `<div class="r ${cls}"><b>${esc(l.item)} × ${esc(l.qty)}</b><span class="st">${PST[st]}${r?" — "+esc(r):""}</span></div>`+(st==="approved"?`<button type="button" class="chip" data-pord="${esc(o.id)}|${i}">تم الطلب من المورد</button>`:"");
+    }).join("");
+    return `<div class="cr" style="padding:10px 0;border-bottom:1px solid var(--line)"><div class="meta">${shortDT(o.createdAt)}${o.note?" · "+esc(o.note):""}</div><div class="resp">${rows}</div></div>`;
+  }).join("")||'<p class="meta">لسه مفيش طلبات شراء.</p>';
+}
+function pLine(){
+  const it=$("pitem").value.trim(),qv=$("pqty").value,q=Number(qv);
+  if(!it&&!qv)return null;
+  if(!it||!(q>0)){toast("اكمل الصنف والكمية");return false}
+  return {item:it,qty:q,unit:""};
+}
+async function sendPurchase(){
+  const c=pLine();if(c===false)return;
+  const lines=plines.slice();if(c)lines.push(c);
+  if(!lines.length){toast("اكتب صنف وكمية");return}
+  $("psend").disabled=true;
+  try{
+    await fs.collection("purchases").add({by:me,person:getName(),note:$("pnote").value.trim(),lines,createdAt:Date.now()});
+    adminTopics().forEach(t=>push(t,"طلب شراء جديد من "+me,lines.map(l=>"• "+l.item+" — "+l.qty).join("\n"),false));
+    plines=[];$("pitem").value="";$("pqty").value="";$("pnote").value="";drawPL();toast("اتبعت للمدير");
+  }catch(e){toast("تعذر الإرسال")}
+  $("psend").disabled=false;
+}
+
 /* ===== تجميع الأصناف اللي اتبعتت مع بعض لنفس الجهة ===== */
 function groupDocs(list){
   const m=new Map();
@@ -487,8 +559,12 @@ function draw(){
   $("list").innerHTML=show.map(cardHtml).join("");
 }
 
-function drawPend(){$("pending").innerHTML=pend.map((l,i)=>`<div class="pl"><span>${esc(l.item)} — ${esc(l.qty)} ${esc(l.unit)}</span><span><button type="button" data-eq="${i}" style="color:var(--accent)">الكمية</button><button type="button" data-rm="${i}">حذف</button></span></div>`).join("")}
-function curLine(){const it=$("item").value.trim(),q=$("qty").value;if(!it&&!q)return null;if(!it||!(Number(q)>0)){toast("اكمل الصنف والكمية");return false}return {item:it,qty:Number(q),unit:$("unit").value}}
+function drawPend(){
+  $("pending").innerHTML=pend.map((l,i)=>`<div class="pl"><span>${esc(l.item)} — ${esc(l.qty)} ${esc(l.unit)} <button type="button" data-cyc="${i}" style="color:var(--accent);text-decoration:underline">← ${esc(l.to||"اختار القسم")}</button></span><span><button type="button" data-eq="${i}" style="color:var(--accent)">الكمية</button><button type="button" data-rm="${i}">حذف</button></span></div>`).join("");
+  const c={};pend.forEach(l=>{const k=l.to||"قسم غير محدد";c[k]=(c[k]||0)+1});
+  $("psum").textContent=pend.length&&Object.keys(c).length>0&&(ME.targets||[]).length>1?"هتتبعت لـ: "+Object.entries(c).map(([k,v])=>k+" ("+v+")").join("، "):"";
+}
+function curLine(){const it=$("item").value.trim(),q=$("qty").value;if(!it&&!q)return null;if(!it||!(Number(q)>0)){toast("اكمل الصنف والكمية");return false}return {item:it,qty:Number(q),unit:$("unit").value,to:ownerOf(it)}}
 function sendWA(k){
   const g=GROUPS[k];if(!g)return;
   const d=g.items[0];
@@ -526,15 +602,16 @@ document.addEventListener("click",async e=>{
   if(b.dataset.tab){tab=b.dataset.tab;document.querySelectorAll(".tab").forEach(t=>t.setAttribute("aria-selected",t===b));draw();return}
   if(b.id==="newbtn"){$("form").hidden=false;if($("qwrap").hidden)$("item").focus();else $("form").scrollIntoView({block:"start",behavior:"smooth"});return}
   if(b.id==="urgent"){b.setAttribute("aria-pressed",String(b.getAttribute("aria-pressed")!=="true"));return}
-  if(b.id==="addline"){const c=curLine();if(c===false)return;if(!c){toast("اكتب صنف وكمية");return}pend.push(c);if(db&&db.saveItem)db.saveItem(c.item,c.unit).catch(()=>{});$("item").value="";$("qty").value="";drawPend();$("item").focus();return}
-  if(b.dataset.quick){const n=b.dataset.quick,l=myHist().last[n];$("item").value=n;$("qty").value=l?l.q:"";if(unitOf[n])$("unit").value=unitOf[n];$("qty").focus();$("qty").select&&$("qty").select();return}
+  if(b.id==="addline"){const c=curLine();if(c===false)return;if(!c){toast("اكتب صنف وكمية");return}pend.push(c);$("item").value="";$("qty").value="";drawHint();drawPend();$("item").focus();return}
+  if(b.dataset.quick){const n=b.dataset.quick,l=myHist().last[n];$("item").value=n;$("qty").value=l?l.q:"";if(unitOf[n])$("unit").value=unitOf[n];drawHint();$("qty").focus();$("qty").select&&$("qty").select();return}
   if(b.id==="repeat"){
-    const sel=[...targets],mine=docs.filter(d=>d.by===me&&(d.targets||[]).some(t=>sel.includes(t)));
-    if(!mine.length){toast("مفيش طلبية سابقة للجهة دي");return}
+    const sel=[...targets],mine=docs.filter(d=>d.by===me&&(!sel.length||(d.targets||[]).some(t=>sel.includes(t))));
+    if(!mine.length){toast("مفيش طلبية سابقة");return}
     const t0=Math.max(...mine.map(d=>d.createdAt));
-    mine.filter(d=>d.createdAt===t0).forEach(d=>{if(!pend.some(x=>x.item===d.item))pend.push({item:d.item,qty:d.qty,unit:d.unit||""})});
+    mine.filter(d=>d.createdAt===t0).forEach(d=>{if(!pend.some(x=>x.item===d.item))pend.push({item:d.item,qty:d.qty,unit:d.unit||"",to:ownerOf(d.item)||(d.targets||[])[0]||null})});
     drawPend();toast("اتضافت أصناف آخر طلبية. عدّل الكميات وابعت");return;
   }
+  if(b.dataset.cyc!==undefined){const i=Number(b.dataset.cyc),o=ME.targets||[];if(o.length){const k=o.indexOf(pend[i].to);pend[i].to=o[(k+1)%o.length];pend[i].manual=true;drawPend()}return}
   if(b.dataset.eq!==undefined){const i=Number(b.dataset.eq),v=num(prompt("الكمية الجديدة؟",pend[i].qty)||"");if(v>0){pend[i].qty=v;drawPend()}return}
   if(b.dataset.rm!==undefined){pend.splice(Number(b.dataset.rm),1);drawPend();return}
   if(b.id==="cancel"){$("form").hidden=true;$("form").reset();$("pname").value=getName();pend=[];drawPend();return}
@@ -551,6 +628,14 @@ document.addEventListener("click",async e=>{
   }
   if(b.dataset.qid){replyMsg(b.dataset.qid,b.dataset.qtext);return}
   if(b.dataset.readmsg){fs.doc("messages/"+b.dataset.readmsg).update({read:true,readAt:Date.now()}).catch(()=>toast("تعذر الحفظ"));return}
+  if(b.id==="pmore"){const c=pLine();if(c===false)return;if(!c){toast("اكتب صنف وكمية");return}plines.push(c);$("pitem").value="";$("pqty").value="";drawPL();$("pitem").focus();return}
+  if(b.id==="psend"){sendPurchase();return}
+  if(b.dataset.rmp!==undefined){plines.splice(Number(b.dataset.rmp),1);drawPL();return}
+  if(b.dataset.pord){
+    const [id,i]=b.dataset.pord.split("|"),o=purchases.find(x=>x.id===id);
+    fs.doc("purchases/"+id).set({ord:{[i]:Date.now()}},{merge:true}).then(()=>{if(o)adminTopics().forEach(t=>push(t,"تم الطلب من المورد",o.lines[Number(i)].item,false))}).catch(()=>toast("تعذر الحفظ"));
+    return;
+  }
   if(b.dataset.reorder){
     const q=num(prompt("الكمية المطلوبة من التوريد؟")||"");
     if(!(q>0))return;
@@ -612,20 +697,23 @@ document.addEventListener("click",async e=>{
 $("form").addEventListener("submit",async e=>{
   e.preventDefault();
   if(!ready()){return}
-  if(!targets.size){toast("اختار مطلوب من مين");return}
   const person=$("pname").value.trim();
   if(!person){toast("اكتب اسمك");$("pname").focus();return}
   try{localStorage.setItem("pname",person)}catch(e){}
   const c=curLine();if(c===false)return;
   const lines=pend.slice();if(c)lines.push(c);
   if(!lines.length){toast("اكتب صنف وكمية");return}
+  const unk=lines.find(l=>!l.to&&!targets.size);
+  if(unk){toast("اختار قسم الصنف: "+unk.item);return}
   const btn=$("send");btn.disabled=true;
   try{
     const note=$("note").value.trim(),urgent=$("urgent").getAttribute("aria-pressed")==="true",tg=[...targets],now=Date.now();
-    lines.forEach(l=>{db.saveItem&&db.saveItem(l.item,l.unit).catch(()=>{})});
-    /* طلبية منفصلة لكل جهة، فكل جهة تشوف أصنافها بس وتردّ وتتقفل لوحدها */
-    await Promise.all(tg.flatMap(t=>lines.map(l=>db.collection("requests").add({item:l.item,qty:l.qty,unit:l.unit,targets:[t],note,urgent,by:me,person,createdAt:now,status:"open",resp:{}}))));
-    notifyPhone({lines,targets:tg,note,urgent,by:me});
+    /* كل صنف يروح لقسمه، وكل قسم ياخد طلبية منفصلة */
+    const routed=lines.flatMap(l=>(l.to?[l.to]:tg).map(t=>({l,t})));
+    lines.forEach(l=>{const o=l.to||(tg.length===1?tg[0]:"");db.saveItem&&db.saveItem(l.item,l.unit,(l.manual||!l.to)?o:"").catch(()=>{})});
+    await Promise.all(routed.map(({l,t})=>db.collection("requests").add({item:l.item,qty:l.qty,unit:l.unit,targets:[t],note,urgent,by:me,person,createdAt:now,status:"open",resp:{}})));
+    const byT={};routed.forEach(({l,t})=>(byT[t]=byT[t]||[]).push(l));
+    Object.entries(byT).forEach(([t,ls])=>notifyPhone({lines:ls,targets:[t],note,urgent,by:me}));
     pend=[];drawPend();
     $("form").reset();$("pname").value=getName();$("urgent").setAttribute("aria-pressed","false");$("form").hidden=true;toast(lines.length>1?"تم إرسال "+lines.length+" أصناف":"تم إرسال الطلبية");
   }catch(err){toast("تعذر الإرسال، حاول تاني")}
@@ -636,8 +724,8 @@ refreshNew();setTitle();draw();
 
 function showLogin(msg){
   $("login").hidden=false;$("placebox").hidden=true;$("newbtn").hidden=true;
-  $("supbox").hidden=true;$("stockpanel").hidden=true;$("msgs").innerHTML="";$("chatbox").hidden=true;$("list").hidden=false;
-  me="";ME={};supply=[];mins={};msgs=[];chat=[];USERS=[];drawLogin();
+  $("supbox").hidden=true;$("pobox").hidden=true;$("stockpanel").hidden=true;$("msgs").innerHTML="";$("chatbox").hidden=true;$("list").hidden=false;
+  me="";ME={};supply=[];purchases=[];plines=[];mins={};msgs=[];chat=[];USERS=[];drawLogin();
   $("list").innerHTML='<div class="empty"><b>سجّل الدخول</b>اختار مكانك وادخل كلمة المرور.</div>';$("stats").innerHTML="";$("cChat").textContent="";
   if(msg){$("lerr").textContent=msg;$("lerr").hidden=false}
 }
@@ -645,15 +733,24 @@ function start(){
   $("login").hidden=true;$("placebox").hidden=false;$("lerr").hidden=true;
   $("newbtn").hidden=!(ME.targets||[]).length;
   $("supbox").hidden=ME.role!=="supply";
+  $("pobox").hidden=ME.role!=="supply";
   drawPlaces();
-  db={saveItem:(n,u)=>fs.doc("items/"+ITEM_ID(n)).set({name:n,unit:u},{merge:true}),doc:p=>({update:d=>fs.doc(p).set(d,{merge:true}),delete:()=>fs.doc(p).delete()}),
+  db={saveItem:(n,u,o)=>fs.doc("items/"+ITEM_ID(n)).set({name:n,unit:u,...(o?{owner:o}:{})},{merge:true}),doc:p=>({update:d=>fs.doc(p).set(d,{merge:true}),delete:()=>fs.doc(p).delete()}),
       collection:n=>({add:d=>fs.collection(n).add(d)})};
   refreshNew();
   unsubs.push(fs.collection("users").onSnapshot(sn=>{USERS=sn.docs.map(s=>({id:s.id,...s.data()}));drawTargets();drawCaud();draw()},()=>{}));
-  unsubs.push(fs.collection("items").onSnapshot(sn=>{const set=new Set(BASE_ITEMS);sn.docs.forEach(x=>{const v=x.data();if(v.name){set.add(v.name);if(v.unit)unitOf[v.name]=v.unit}});ITEMS.length=0;[...set].sort((a,b)=>a.localeCompare(b,"ar")).forEach(i=>ITEMS.push(i));drawItems()},()=>{}));
+  unsubs.push(fs.collection("items").onSnapshot(sn=>{const set=new Set(BASE_ITEMS);sn.docs.forEach(x=>{const v=x.data();if(v.name){set.add(v.name);if(v.unit)unitOf[v.name]=v.unit;if(v.owner)itemOwner[v.name]=v.owner;else delete itemOwner[v.name]}});ITEMS.length=0;[...set].sort((a,b)=>a.localeCompare(b,"ar")).forEach(i=>ITEMS.push(i));drawItems()},()=>{}));
   if(ME.role==="store"||ME.role==="supply"){
     unsubs.push(fs.collection("supply").orderBy("createdAt","desc").limit(500).onSnapshot(sn=>{supply=sn.docs.map(s=>({id:s.id,...s.data()}));draw();drawSupList()},()=>{}));
     unsubs.push(fs.collection("stockmin").onSnapshot(sn=>{mins={};sn.docs.forEach(s=>{const v=s.data();if(v.item)mins[v.item]=v});draw()},()=>{}));
+  }
+  if(ME.role==="supply"){
+    firstP=true;
+    unsubs.push(fs.collection("purchases").where("by","==",me).onSnapshot(sn=>{
+      purchases=sn.docs.map(x=>({id:x.id,...x.data()}));
+      if(!firstP)sn.docChanges().forEach(c=>{if(c.type==="modified"&&!c.doc.metadata.hasPendingWrites){toast("المدير رد على طلب الشراء");beep()}});
+      firstP=false;drawPO();
+    },()=>{}));
   }
   firstMsg=true;
   unsubs.push(fs.collection("messages").where("to","==",me).where("read","==",false).onSnapshot(sn=>{
