@@ -152,18 +152,17 @@ input,select,textarea{width:100%;background:var(--bg);border:1px solid var(--lin
   <div class="place" id="stockpanel" hidden></div>
   <div class="place" id="countbox" hidden></div>
   <div class="place" id="supbox" hidden>
-    <h3>تسجيل توريد للمخزن</h3>
+    <h3>إرسال توريد للمخزن</h3>
     <div class="sf">
-      <div><label for="sitem">الصنف</label><input id="sitem" list="sitems" placeholder="اكتب أو اختار الصنف" autocomplete="off"><datalist id="sitems"></datalist></div>
-      <div class="row2">
-        <div style="grid-column:1/-1"><label for="sqty">الكمية</label><input id="sqty" type="number" inputmode="decimal" min="0" step="any"></div>
-        <div hidden><select id="sunit"></select></div>
+      <div style="display:grid;grid-template-columns:minmax(0,1fr) 84px 52px;gap:8px">
+        <input id="sitem" list="sitems" placeholder="الصنف" autocomplete="off" aria-label="الصنف">
+        <input id="sqty" type="number" inputmode="decimal" min="0" step="any" placeholder="الكمية" aria-label="الكمية">
+        <button type="button" class="gob" id="smore" aria-label="أضف الصنف للقايمة" style="font-size:1.4rem">+</button>
       </div>
+      <datalist id="sitems"></datalist>
+      <div hidden><select id="sunit"></select></div>
       <div id="spendbox"></div>
-      <div class="row2">
-        <button type="button" class="gob alt" id="smore">+ صنف تاني</button>
-        <button type="button" class="gob" id="sadd">إضافة للمخزن</button>
-      </div>
+      <button type="button" class="gob" id="sadd">إرسال للمخزن</button>
     </div>
     <div id="suplist" style="margin-top:10px"></div>
   </div>
@@ -320,6 +319,8 @@ $("item").addEventListener("input",drawHint);
 $("sitem").addEventListener("change",()=>{const u=unitOf[$("sitem").value.trim()];if(u)$("sunit").value=u});
 $("unit").innerHTML='<option value=""></option>';
 $("sunit").innerHTML=$("unit").innerHTML;
+$("sitem").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();$("sqty").focus()}});
+$("sqty").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();moreSupply()}});
 
 let actx=null;
 function unlockAudio(){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();if(actx.state==="suspended")actx.resume()}catch(e){}}
@@ -424,7 +425,7 @@ function drawSpend(){
 }
 function drawSupList(){
   if(ME.role!=="supply")return;
-  $("suplist").innerHTML=supply.slice(0,8).map(s=>`<div class="sup"><span>${esc(s.item)} — ${fmt(Number(s.qty)||0)} ${esc(s.unit)}<br><small class="meta">${shortDT(s.createdAt)}</small></span><button type="button" data-delsup="${esc(s.id)}">حذف</button></div>`).join("");
+  $("suplist").innerHTML=supply.slice(0,8).map(s=>`<div class="sup"><span>${esc(s.item)} — ${fmt(Number(s.qty)||0)} ${esc(s.unit)}<br><small class="meta">${shortDT(s.createdAt)}</small></span></div>`).join("");
 }
 function supLine(){
   const it=$("sitem").value.trim(),qv=$("sqty").value,q=Number(qv);
@@ -447,12 +448,16 @@ async function addSupply(){
   $("sadd").disabled=true;
   try{
     const now=Date.now();
-    await Promise.all(lines.map(l=>fs.collection("supply").add({item:l.item,qty:l.qty,unit:l.unit,createdAt:now})));
+    const STORE=roleName("store"),who=getName()||me;
+    await Promise.all(lines.flatMap(l=>[
+      fs.collection("supply").add({item:l.item,qty:l.qty,unit:l.unit,createdAt:now}),
+      fs.collection("requests").add({item:l.item,qty:l.qty,unit:l.unit,targets:[STORE],note:"توريد",urgent:false,kind:"supply",by:me,person:who,createdAt:now,status:"open",resp:{}})
+    ]));
     lines.forEach(l=>fs.doc("items/"+ITEM_ID(l.item)).set({name:l.item,unit:l.unit},{merge:true}).catch(()=>{}));
     const txt=lines.map(l=>"• "+l.item+" — "+l.qty+" "+l.unit).join("\n");
     [topicOf(roleName("store")),...adminTopics()].forEach(t=>push(t,"وصل توريد جديد للمخزن",txt,false));
     slines=[];drawSpend();$("sitem").value="";$("sqty").value="";
-    toast("تم تسجيل التوريد");
+    toast("اتبعت للمخزن");
   }catch(e){toast("تعذر الحفظ")}
   $("sadd").disabled=false;
 }
@@ -561,23 +566,26 @@ function cardHtml(g){
   const urgAny=g.items.some(d=>d.urgent);
   const isTarget=g.items.some(d=>(d.targets||[]).includes(me)),can=isTarget&&anyOpen&&ready();
   const gk=esc(g.k);
+  const isSup=g.items.every(d=>d.kind==="supply");
   const tags=(urgAny?'<span class="tag">عاجل</span>':"")+(g.items.some(d=>d.notRcv)?'<span class="tag">لم يُستلم</span>':"");
   const itemBlock=(e,showHead)=>{
-    const rows=e.docs.flatMap(d=>(d.targets||[]).map(p=>{const r=(d.resp||{})[p],s=r&&r.s;return `<div class="r ${s||""}"><b>${esc(p)}</b><span class="st">${s?(ST[s]||s)+(r.p?" — "+esc(r.p):""):"لم يرد بعد"}</span></div>`})).join("");
-    const btns=e.docs.filter(d=>(d.targets||[]).includes(me)&&d.status!=="done"&&ready()&&((d.resp||{})[me]||{}).s!=="sent").map(d=>{const mine=((d.resp||{})[me]||{}).s;return `<div class="mine">${BTNS.map(k=>`<button class="${k}" data-id="${esc(d.id)}" data-resp="${k}" aria-pressed="${mine===k}">${ST[k]}</button>`).join("")}</div>`}).join("");
+    const rows=e.docs.flatMap(d=>(d.targets||[]).map(p=>{if(d.kind==="supply")return `<div class="r ${d.status==="done"?"sent":""}"><b>${esc(p)}</b><span class="st">${d.status==="done"?"تم الاستلام":"بانتظار استلام المخزن"}</span></div>`;const r=(d.resp||{})[p],s=r&&r.s;return `<div class="r ${s||""}"><b>${esc(p)}</b><span class="st">${s?(ST[s]||s)+(r.p?" — "+esc(r.p):""):"لم يرد بعد"}</span></div>`})).join("");
+    const btns=e.docs.filter(d=>d.kind!=="supply"&&(d.targets||[]).includes(me)&&d.status!=="done"&&ready()&&((d.resp||{})[me]||{}).s!=="sent").map(d=>{const mine=((d.resp||{})[me]||{}).s;return `<div class="mine">${BTNS.map(k=>`<button class="${k}" data-id="${esc(d.id)}" data-resp="${k}" aria-pressed="${mine===k}">${ST[k]}</button>`).join("")}</div>`}).join("");
     const rcv=e.docs.filter(d=>d.by===me&&d.status!=="done"&&isSent(d)&&ready()).map(d=>{const l=e.docs.length>1?" ("+(d.targets||[]).map(esc).join("، ")+")":"";return `<div class="foot"><button class="close" data-id="${esc(d.id)}" data-rcv>استلام${l}</button><button class="del" data-id="${esc(d.id)}" data-norcv>لم أستلم${l}</button></div>`}).join("");
-    return `<div class="${showHead?"it":""}">${showHead?`<div class="ith"><b>${esc(e.item)}</b><span class="qty">${esc(e.qty)} ${esc(e.unit)}</span></div>`:""}<div class="resp">${rows}</div>${btns}${rcv}</div>`;
+    const rcvSup=e.docs.filter(d=>d.kind==="supply"&&(d.targets||[]).includes(me)&&d.status!=="done"&&ready()).map(d=>`<div class="foot"><button class="close" data-id="${esc(d.id)}" data-rcvsup>تم الاستلام</button></div>`).join("");
+    return `<div class="${showHead?"it":""}">${showHead?`<div class="ith"><b>${esc(e.item)}</b><span class="qty">${esc(e.qty)} ${esc(e.unit)}</span></div>`:""}<div class="resp">${rows}</div>${btns}${rcv}${rcvSup}</div>`;
   };
   const head=n===1
     ?`<div class="head"><h2 class="item">${esc(d0.item)}${tags}</h2><span class="qty">${esc(d0.qty)} ${esc(d0.unit)}</span></div>`
-    :`<div class="head"><h2 class="item">طلبية من ${esc(d0.by)} <small>(${n} أصناف)</small>${tags}</h2></div>`;
+    :`<div class="head"><h2 class="item">${isSup?"توريد من":"طلبية من"} ${esc(d0.by)} <small>(${n} أصناف)</small>${tags}</h2></div>`;
   const doneAt=Math.max(0,...g.items.map(d=>d.doneAt||0));
   const mineAll=s=>g.items.filter(d=>d.status!=="done"&&(d.targets||[]).includes(me)).every(d=>((d.resp||{})[me]||{}).s===s);
-  const allBtns=(n>1&&can)?`<div class="mine">${BTNS.map(k=>`<button class="${k}" data-gk="${gk}" data-all="${k}" aria-pressed="${mineAll(k)}">الكل ${ST[k]}</button>`).join("")}</div>`:"";
-  const body=n===1?itemBlock(ents[0],false):allBtns+ents.map(e=>itemBlock(e,true)).join("");
+  const supAll=(isSup&&can&&n>1)?`<div class="foot"><button class="close" data-gk="${gk}" data-grcvsup>تم استلام الكل</button></div>`:"";
+  const allBtns=(n>1&&can&&!isSup)?`<div class="mine">${BTNS.map(k=>`<button class="${k}" data-gk="${gk}" data-all="${k}" aria-pressed="${mineAll(k)}">الكل ${ST[k]}</button>`).join("")}</div>`:"";
+  const body=n===1?itemBlock(ents[0],false):allBtns+supAll+ents.map(e=>itemBlock(e,true)).join("");
   const own=d0.by===me&&ready();
   const sentCount=g.items.filter(d=>d.status!=="done"&&isSent(d)).length;
-  const foot=own?`<div class="foot">${sentCount>1?`<button class="close" data-gk="${gk}" data-gclose>استلام الكل (${sentCount})</button>`:""}<button class="del" data-gk="${gk}" data-gdel>حذف</button></div>`:"";
+  const foot=own?`<div class="foot">${sentCount>1?`<button class="close" data-gk="${gk}" data-gclose>استلام الكل (${sentCount})</button>`:""}${isSup?"":`<button class="del" data-gk="${gk}" data-gdel>حذف</button>`}</div>`:"";
   return `<article class="card ${allDone?"done":""} ${urgAny&&anyOpen?"urg":""}">
     ${head}
     <div class="meta">من ${esc(d0.by)}${d0.person?" ("+esc(d0.person)+")":""} · ${ago(d0.createdAt)}</div>
@@ -732,6 +740,16 @@ document.addEventListener("click",async e=>{
     else if("rcv" in b.dataset){
       await db.doc("requests/"+b.dataset.id).update({status:"done",doneAt:Date.now(),rcv:true});
       toast("تم الاستلام");
+    }
+    else if("rcvsup" in b.dataset){
+      await db.doc("requests/"+b.dataset.id).update({status:"done",doneAt:Date.now(),rcv:true});
+      toast("تم الاستلام");
+    }
+    else if("grcvsup" in b.dataset){
+      const g=GROUPS[b.dataset.gk];if(!g)return;
+      const now=Date.now();
+      await Promise.all(g.items.filter(d=>d.status!=="done"&&d.kind==="supply"&&(d.targets||[]).includes(me)).map(d=>db.doc("requests/"+d.id).update({status:"done",doneAt:now,rcv:true})));
+      toast("تم استلام التوريد");
     }
     else if("norcv" in b.dataset){
       const d=docs.find(x=>x.id===b.dataset.id);if(!d)return;
