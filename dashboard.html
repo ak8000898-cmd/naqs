@@ -219,7 +219,7 @@ const ITEM_ID=n=>n.replace(/\//g,"∕").trim();
 const fmt=n=>String(Math.round(n*100)/100);
 const ADMIN_EMAIL="admin@"+EMAIL_DOMAIN;
 let ADMIN_NAME="المدير", caud=new Set(), caudInit=false, MYEM="";
-let range=7, docs=[], unsubs=[], fs=null, supply=[], mins={}, unitOf={}, slines=[], itemDocs=[], msgsAll=[], chat=[], mset=new Set(), murgent=false, ctlTab="open", firstM=true, firstC=true, toastT=0, USERS=[], edit=null, atg=new Set(), vt="1", auth2=null, GROUPS={}, purchases=[], psel=new Set(), firstPu=true, ptabA="open", cleanDays=30, cleanList=[], cleanFull=false, stockAdj={}, counting=false, countRows=[], counts=[], countVals={}, countExtra=[];
+let range=7, docs=[], unsubs=[], fs=null, supply=[], mins={}, unitOf={}, slines=[], itemDocs=[], msgsAll=[], chat=[], mset=new Set(), murgent=false, ctlTab="open", firstM=true, firstC=true, toastT=0, USERS=[], edit=null, atg=new Set(), vt="1", auth2=null, GROUPS={}, purchases=[], psel=new Set(), firstPu=true, ptabA="open", firstR=true, cleanDays=30, cleanList=[], cleanFull=false, stockAdj={}, counting=false, countRows=[], counts=[], countVals={}, countExtra=[];
 
 const activeUsers=()=>USERS.filter(u=>u.active!==false);
 const places=()=>{const l=activeUsers().filter(u=>u.role!=="admin").sort((a,b)=>(a.order||0)-(b.order||0)).map(u=>u.name);return l.length?l:LEG_NAMES};
@@ -537,7 +537,7 @@ async function addSupply(){
 /* ===== لوحة المتابعة ===== */
 function dashData(){
   const PL=places();
-  const now=Date.now(),from=range?now-range*864e5:0,rs=docs.filter(d=>d.createdAt>=from);
+  const now=Date.now(),from=range?now-range*864e5:0,rs=docs.filter(d=>d.createdAt>=from&&d.kind!=="supply");
   const per={};PL.forEach(p=>per[p]={made:0,asked:0,replied:0,rt:0,rtn:0,pending:0,unav:0});
   const items={},unav={},st={prep:0,available:0,unavailable:0,sent:0,none:0};let tg=0,rp=0,rt=0,rtn=0;
   rs.forEach(d=>{
@@ -554,7 +554,7 @@ function dashData(){
 function drawDash(){
   const D=dashData(),{now,rs,per,st,PL}=D;
   const openU=docs.filter(d=>d.status!=="done"&&d.urgent).length;
-  const late=docs.filter(d=>d.status!=="done"&&now-d.createdAt>4*36e5).map(d=>({d,w:(d.targets||[]).filter(p=>!(d.resp||{})[p])})).filter(x=>x.w.length).sort((a,b)=>a.d.createdAt-b.d.createdAt);
+  const late=docs.filter(d=>d.status!=="done"&&d.kind!=="supply"&&now-d.createdAt>4*36e5).map(d=>({d,w:(d.targets||[]).filter(p=>!(d.resp||{})[p])})).filter(x=>x.w.length).sort((a,b)=>a.d.createdAt-b.d.createdAt);
   const rate=D.tg?Math.round(D.rp/D.tg*100):0;
   const ppl={};rs.forEach(d=>{if(d.person){const k=d.by+" - "+d.person;ppl[k]=(ppl[k]||0)+1}});
   const days=Math.min(range||14,14),buckets=[];
@@ -582,7 +582,7 @@ function drawDash(){
   <div class="panel"><h3>أصناف قيل عنها "غير متوفر"</h3><p class="hint">أصناف تحتاج شراء أو توريد.</p>${bars(D.unav,6,"u")}</div>
   <div class="panel"><h3>أداء الأماكن</h3><div class="tblw"><table><thead><tr><th>المكان</th><th>طلب</th><th>وُجّه له</th><th>الرد</th><th>زمن الرد</th><th>بدون رد</th><th>غير متوفر</th></tr></thead><tbody>${rows}</tbody></table></div></div>
   <div class="panel"><h3>الطلبيات حسب الشخص</h3><p class="hint">اللي كتب اسمه وقت إرسال الطلبية.</p>${bars(ppl,8)}</div>
-  <div class="panel"><h3>طلبيات متأخرة</h3>${late.length?late.slice(0,8).map(x=>`<div class="late"><span>${esc(x.d.item)} · ${esc(x.d.qty)} ${esc(x.d.unit)}<br><small class="meta">بانتظار: ${x.w.map(esc).join("، ")} · ${shortDT(x.d.createdAt)}</small><br><button type="button" class="chip" data-remind="${esc(x.d.id)}">ذكّرهم</button></span><em>${dur(now-x.d.createdAt)}</em></div>`).join(""):'<p class="hint">لا توجد طلبيات متأخرة.</p>'}</div>
+  <div class="panel"><h3>طلبيات متأخرة</h3>${late.length?late.slice(0,8).map(x=>`<div class="late"><span>${esc(x.d.item)} · ${esc(x.d.qty)} ${esc(x.d.unit)}<br><small class="meta">بانتظار: ${x.w.map(esc).join("، ")} · ${shortDT(x.d.createdAt)}</small><br><span style="display:inline-flex;gap:6px;margin-top:4px"><button type="button" class="chip" data-remind="${esc(x.d.id)}">ذكّرهم</button><button type="button" class="chip" data-lock="${esc(x.d.id)}" title="قفل الطلبية" aria-label="قفل الطلبية">🔒 قفل</button></span></span><em>${dur(now-x.d.createdAt)}</em></div>`).join(""):'<p class="hint">لا توجد طلبيات متأخرة.</p>'}</div>
   <button class="exp" id="export" type="button">تصدير الطلبيات (CSV لـ Excel)</button>`;
 }
 function drawControl(){
@@ -594,7 +594,7 @@ function drawControl(){
     const d0=g.items[0],t=d0.targets||[],n=g.items.length,gk=esc(g.k),open=isOpen(g);
     const doneAt=Math.max(0,...g.items.map(d=>d.doneAt||0));
     const urg=g.items.some(d=>d.urgent),nr=g.items.some(d=>d.notRcv);
-    const respLine=d=>{const r=d.resp||{};return t.map(p=>esc(p)+": "+(r[p]?(ST[r[p].s]||"")+(r[p].p?" ("+esc(r[p].p)+")":""):"لم يرد")).join(" · ")};
+    const respLine=d=>{if(d.kind==="supply")return d.status==="done"?"تم استلام المخزن":"بانتظار استلام المخزن";const r=d.resp||{};return t.map(p=>esc(p)+": "+(r[p]?(ST[r[p].s]||"")+(r[p].p?" ("+esc(r[p].p)+")":""):"لم يرد")).join(" · ")};
     const title=n>1?"طلبية ("+n+" أصناف)":esc(d0.item)+" · "+esc(d0.qty)+" "+esc(d0.unit);
     const body=n>1
       ?g.items.map(d=>`<div class="it2"><b>${esc(d.item)}</b> · ${esc(d.qty)} ${esc(d.unit)}<div class="meta">${respLine(d)}</div></div>`).join("")
@@ -605,7 +605,7 @@ function drawControl(){
       ${!open&&doneAt?`<div class="meta">✔ اتقفلت ${fullDate(doneAt)}</div>`:""}
       ${d0.note?`<div class="meta">${esc(d0.note)}</div>`:""}
       ${body}
-      <div class="foot2">${open?`<button type="button" data-gclose="${gk}">قفل</button>`:`<button type="button" data-greopen="${gk}">إعادة فتح</button>`}<button type="button" class="dl" data-gdel="${gk}">حذف</button></div></div>`;
+      <div class="foot2">${open?`<button type="button" data-gclose="${gk}">🔒 قفل</button>`:`<button type="button" data-greopen="${gk}">🔓 إعادة فتح</button>`}<button type="button" class="dl" data-gdel="${gk}">حذف</button></div></div>`;
   }).join("")||'<p class="hint">مفيش طلبيات.</p>';
   const custom=itemDocs.filter(i=>i.name&&!BASE_ITEMS.includes(i.name)).sort((a,b)=>a.name.localeCompare(b.name,"ar"));
   const its=custom.length?custom.map(i=>`<div class="sup"><span>${esc(i.name)} <small class="meta">${esc(i.unit||"")}</small></span><span style="display:flex;gap:6px;align-items:center"><select data-iowner="${esc(i.id)}" style="width:auto;min-height:36px;padding:2px 8px"><option value="">بدون قسم</option>${places().map(p=>`<option ${i.owner===p?"selected":""}>${esc(p)}</option>`).join("")}</select><button type="button" data-delitem="${esc(i.id)}">حذف</button></span></div>`).join(""):'<p class="hint">مفيش أصناف مضافة.</p>';
@@ -737,6 +737,7 @@ document.addEventListener("click",e=>{
   if(d.cdays){cleanDays=Number(d.cdays);loadClean();return}
   if("cexport" in d){exportCsv(cleanList);return}
   if("cdel" in d){doClean();return}
+  if(d.lock){fs.doc("requests/"+d.lock).update({status:"done",doneAt:Date.now()}).then(()=>toast("اتقفلت الطلبية")).catch(()=>alert("تعذر الحفظ"));return}
   if(d.patab){ptabA=d.patab;drawPur();return}
   if(d.psel){psel.has(d.psel)?psel.delete(d.psel):psel.add(d.psel);drawPur();return}
   if(d.papp){decide(d.papp,"approved",false);return}
@@ -854,8 +855,11 @@ function showLogin(msg){
       USERS=sn.docs.map(s=>({id:s.id,...s.data()}));
       drawAcct();drawMsgTo();fillKw();drawStock();if(docs.length||!sn.metadata.fromCache){drawDash()}
     },()=>{}));
+    firstR=true;
     unsubs.push(fs.collection("requests").orderBy("createdAt","desc").limit(300).onSnapshot(snap=>{
       clearTimeout(slow);
+      if(!firstR){const sup=snap.docChanges().filter(c=>c.type==="added"&&!c.doc.metadata.hasPendingWrites&&c.doc.data().kind==="supply");if(sup.length){toast("وصل توريد جديد للمخزن ("+sup.length+" صنف)");beep()}}
+      firstR=false;
       docs=snap.docs.map(s=>({id:s.id,...s.data()}));
       drawDash();drawStock();drawControl();
     },()=>{clearTimeout(slow);$("list").innerHTML='<div class="empty"><b>مفيش صلاحية للقراءة</b>انشر قواعد Firebase الجديدة (Rules ← Publish).</div>'}));
