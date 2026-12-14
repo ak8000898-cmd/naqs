@@ -104,6 +104,10 @@ textarea{min-height:80px;resize:vertical}
 .crow button{min-width:80px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-fg);font-weight:700}
 .crow button:disabled{opacity:.5}
 .ltr{direction:ltr;unicode-bidi:plaintext}
+.panel>h3:first-child{display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer;user-select:none}
+.panel>h3:first-child .foldic{flex:none;font-size:1rem}
+.panel.folded>h3:first-child{margin-bottom:0}
+.panel.folded>*:not(:first-child){display:none!important}
 </style>
 </head>
 <body>
@@ -924,5 +928,36 @@ function showLogin(msg){
   });
   $("logout").addEventListener("click",()=>auth.signOut());
 })();
+
+/* ===== قفل وفتح الأقسام (بيفتكر اللي طويته) ===== */
+const FOLD_KEY="fold_v1";let foldSt={};try{foldSt=JSON.parse(localStorage.getItem(FOLD_KEY)||"{}")}catch(e){}
+function foldDefault(p,h){
+  if(!p.closest("#p1"))return false;
+  const t=h.textContent;
+  if(t.indexOf("طلبات الشراء")===0)return !p.querySelector("[data-psel]");
+  if(t.indexOf("طلبيات متأخرة")===0)return !p.querySelector("[data-remind]");
+  return true;
+}
+function decorateFold(){
+  document.querySelectorAll(".panel>h3:first-child").forEach(h=>{
+    if(h.querySelector(".foldic"))return;
+    const p=h.parentElement,key=h.id||p.id||h.textContent.replace(/\s*\(.*\)\s*$/,"").trim();
+    h.dataset.fk=key;
+    let f=foldSt[key];if(f===undefined)f=foldDefault(p,h);
+    p.classList.toggle("folded",!!f);
+    const ic=document.createElement("span");ic.className="foldic";ic.setAttribute("aria-hidden","true");ic.textContent=f?"🔒":"🔓";
+    h.appendChild(ic);h.setAttribute("role","button");h.tabIndex=0;h.setAttribute("aria-expanded",String(!f));
+  });
+}
+function toggleFold(h){
+  const p=h.parentElement,f=!p.classList.contains("folded");
+  p.classList.toggle("folded",f);foldSt[h.dataset.fk]=f;
+  try{localStorage.setItem(FOLD_KEY,JSON.stringify(foldSt))}catch(e){}
+  h.querySelector(".foldic").textContent=f?"🔒":"🔓";h.setAttribute("aria-expanded",String(!f));
+}
+document.addEventListener("click",e=>{const h=e.target.closest(".panel>h3:first-child");if(h&&h.dataset.fk!==undefined)toggleFold(h)});
+document.addEventListener("keydown",e=>{const t=e.target;if((e.key==="Enter"||e.key===" ")&&t.matches&&t.matches(".panel>h3:first-child[data-fk]")){e.preventDefault();toggleFold(t)}});
+let foldT=0;new MutationObserver(()=>{clearTimeout(foldT);foldT=setTimeout(decorateFold,0)}).observe(document.body,{childList:true,subtree:true});
+decorateFold();
 </script>
 </html>
