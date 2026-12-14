@@ -54,7 +54,8 @@ service cloud.firestore {
             && request.resource.data.by == resource.data.by
             && request.resource.data.targets == resource.data.targets);
       allow delete: if isAdmin()
-        || (allowed() && resource.data.by == myName());
+        || (allowed() && resource.data.by == myName()
+            && (!('kind' in resource.data) || resource.data.kind != 'supply'));
     }
 
     // طلبات الشراء الخارجية: التوريد يبعت، المدير يوافق/يرفض (dec)، التوريد يسجّل الطلب من المورد (ord) بس.
