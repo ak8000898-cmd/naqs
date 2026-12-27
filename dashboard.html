@@ -78,7 +78,9 @@ textarea{min-height:80px;resize:vertical}
 .out{border:0;background:none;color:var(--muted);text-decoration:underline;min-height:44px}
 .stockbox{display:grid;gap:12px;margin-top:12px}
 .sf{display:grid;gap:10px}
-.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.row2>div{min-width:0}
+input[type="date"]{min-width:0;max-width:100%;-webkit-appearance:none;appearance:none}
 .neg{color:var(--no);font-weight:700}
 .mn{width:70px;min-height:36px;padding:4px 8px}
 .sup{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:.9rem}
@@ -538,7 +540,7 @@ async function addSupply(){
   $("sadd").disabled=true;
   try{
     const now=Date.now();
-    await Promise.all(lines.map(l=>fs.collection("supply").add({item:l.item,qty:l.qty,unit:l.unit,createdAt:now})));
+    await Promise.all(lines.map(l=>fs.collection("supply").add({item:l.item,qty:l.qty,unit:l.unit,createdAt:now,by:ADMIN_NAME})));
     lines.forEach(l=>fs.doc("items/"+ITEM_ID(l.item)).set({name:l.item,unit:l.unit},{merge:true}).catch(()=>{}));
     slines=[];drawSpend();$("sitem").value="";$("sqty").value="";
     toast("تم تسجيل التوريد");
@@ -986,23 +988,31 @@ async function exportReport(){
     const respTxt=(q,p)=>{const r=(q.resp||{})[p];return r&&r.s?(ST[r.s]||r.s):"لم يرد"};
     const who=q=>q.by+(q.person?" ("+q.person+")":"");
     const outRows=reqs.filter(q=>(q.targets||[]).includes(STORE)&&q.kind!=="supply").map(q=>({"التاريخ":fd(q.createdAt),"الصنف":q.item,"الكمية":Number(q.qty)||0,"الوحدة":q.unit||"","طلبه":who(q),"رد المخزن":respTxt(q,STORE),"وقت الرد":fd(((q.resp||{})[STORE]||{}).t),"اتقفلت":q.status==="done"?"نعم":"لا","وقت الإقفال":fd(q.doneAt),"عاجل":q.urgent?"نعم":"","ملاحظة":q.note||""}));
-    const inRows=sup.map(s=>{const sh=ship.get(s.item+"|"+s.createdAt);return {"التاريخ":fd(s.createdAt),"الصنف":s.item,"الكمية":Number(s.qty)||0,"الوحدة":s.unit||"","سجّله":sh?who(sh):"—","استلام المخزن":sh?(sh.status==="done"?"تم الاستلام":"بانتظار الاستلام"):"—","وقت الاستلام":sh?fd(sh.doneAt):""}});
-    const cntRows=cnts.flatMap(c=>c.lines.map(l=>({"التاريخ":fd(c.createdAt),"بواسطة":c.by,"الصنف":l.item,"الوحدة":l.unit||"","المحسوب":l.expected,"الفعلي":l.actual,"الفرق":l.diff,"النوع":l.diff===0?"مظبوط":(l.diff<0?"عجز":"زيادة"),"ملاحظة":c.note||""})));
+    const inRows=sup.map(s=>{const sh=ship.get(s.item+"|"+s.createdAt);return {"التاريخ":fd(s.createdAt),"الصنف":s.item,"الكمية":Number(s.qty)||0,"الوحدة":s.unit||"","سجّله":s.by?who(s):(sh?who(sh):"—"),"استلام المخزن":sh?(sh.status==="done"?"تم الاستلام":"بانتظار الاستلام"):"—","وقت الاستلام":sh?fd(sh.doneAt):""}});
+    const cntRows=cnts.flatMap(c=>c.lines.map(l=>({"التاريخ":fd(c.createdAt),"بواسطة":who(c),"الصنف":l.item,"الوحدة":l.unit||"","المحسوب":l.expected,"الفعلي":l.actual,"الفرق":l.diff,"النوع":l.diff===0?"مظبوط":(l.diff<0?"عجز":"زيادة"),"ملاحظة":c.note||""})));
     const balRows=balanceFrom(supAll,storeReqs,STORE).map(x=>({"الصنف":x.item,"الوحدة":x.unit,"إجمالي الوارد":x.in,"إجمالي المنصرف":x.out,"تسوية الجرد والمسح":x.adj,"الرصيد الحالي":x.bal,"الحد الأدنى":x.min||"","الحالة":x.bal<=0?"خلص":(x.bal<=x.min?"قرّب يخلص":"تمام")}));
     const purRows=purs.flatMap(o=>o.lines.map((l,i)=>{const dc=(o.dec||{})[i];return {"التاريخ":fd(o.createdAt),"طلبه":who(o),"الصنف":l.item,"الكمية":Number(l.qty)||0,"القرار":dc?(dc.s==="approved"?"موافق":"مرفوض"):"بانتظار القرار","وقت القرار":fd(dc&&dc.t),"السبب":(dc&&dc.r)||"","طُلب من المورد":(o.ord||{})[i]?"نعم":"","وقت الطلب من المورد":fd((o.ord||{})[i]),"ملاحظة":o.note||""}}));
     const allRows=reqs.map(q=>({"التاريخ":fd(q.createdAt),"الصنف":q.item,"الكمية":Number(q.qty)||0,"الوحدة":q.unit||"","من":who(q),"إلى":(q.targets||[]).join("، "),"النوع":q.kind==="supply"?"توريد":"طلبية","عاجل":q.urgent?"نعم":"","الحالة":q.status==="done"?"اتقفلت":"مفتوحة","الرد":q.kind==="supply"?(q.status==="done"?"تم الاستلام":"بانتظار الاستلام"):(q.targets||[]).map(p=>p+": "+respTxt(q,p)).join(" | "),"وقت الإقفال":fd(q.doneAt),"ملاحظة":q.note||""}));
+    const inSum={};
+    sup.forEach(s=>{const x=inSum[s.item]||(inSum[s.item]={item:s.item,unit:s.unit||"",q:0,n:0,first:s.createdAt,last:s.createdAt});x.q+=Number(s.qty)||0;x.n++;x.first=Math.min(x.first,s.createdAt);x.last=Math.max(x.last,s.createdAt)});
+    const inSumRows=Object.values(inSum).sort((a,b)=>b.q-a.q).map(x=>({"الصنف":x.item,"الوحدة":x.unit,"إجمالي الوارد":x.q,"عدد مرات التوريد":x.n,"أول توريد":fd(x.first),"آخر توريد":fd(x.last)}));
+    const cntSum=cnts.map(c=>{
+      const sh=c.lines.filter(l=>l.diff<0).reduce((a,l)=>a-l.diff,0),ex=c.lines.filter(l=>l.diff>0).reduce((a,l)=>a+l.diff,0);
+      return {"التاريخ":fd(c.createdAt),"بواسطة":who(c),"عدد الأصناف":c.lines.length,"مظبوط":c.lines.filter(l=>l.diff===0).length,"أصناف فيها عجز":c.lines.filter(l=>l.diff<0).length,"أصناف فيها زيادة":c.lines.filter(l=>l.diff>0).length,"إجمالي العجز":Math.round(sh*100)/100,"إجمالي الزيادة":Math.round(ex*100)/100,"الصافي":Math.round((ex-sh)*100)/100,"ملاحظة":c.note||""};
+    });
     add("ملخص",[
       {"البند":"الفترة","القيمة":(fv||"من الأول")+" إلى "+(tv||"النهارده")},
       {"البند":"وقت التصدير","القيمة":fd(Date.now())},
       {"البند":"الوارد (عدد البنود)","القيمة":inRows.length},
+      {"البند":"عدد الجرود","القيمة":cnts.length},
       {"البند":"المنصرف من المخزن (عدد البنود)","القيمة":outRows.length},
       {"البند":"الجرود (عدد البنود)","القيمة":cntRows.length},
       {"البند":"أصناف في رصيد المخزن","القيمة":balRows.length},
       {"البند":"طلبات الشراء (عدد البنود)","القيمة":purRows.length},
       {"البند":"كل الطلبيات (عدد البنود)","القيمة":allRows.length},
-      {"البند":"ملاحظة","القيمة":"شيت رصيد المخزن بيعرض الرصيد الحالي ومش مرتبط بالفترة"}
+      {"البند":"ملاحظة","القيمة":"شيت رصيد المخزن بيعرض الرصيد الحالي ومش مرتبط بالفترة. الإجماليات بتتجمع بالأرقام بغض النظر عن وحدة الصنف."}
     ]);
-    add("الوارد",inRows);add("المنصرف من المخزن",outRows);add("الجرد",cntRows);add("رصيد المخزن",balRows);add("طلبات الشراء",purRows);add("كل الطلبيات",allRows);
+    add("الوارد",inRows);add("ملخص الوارد حسب الصنف",inSumRows);add("المنصرف من المخزن",outRows);add("الجرد",cntRows);add("ملخص الجرود",cntSum);add("رصيد المخزن",balRows);add("طلبات الشراء",purRows);add("كل الطلبيات",allRows);
     XLSX.writeFile(wb,"kamouna-"+(fv||"all")+"_"+(tv||isoD(new Date()))+".xlsx");
     st.textContent="تم تجهيز الملف ("+allRows.length+" طلبية، "+inRows.length+" وارد)";
   }catch(e){st.textContent="";alert("تعذر التصدير: "+(e.code||e.message))}
