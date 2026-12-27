@@ -186,6 +186,13 @@ textarea{min-height:80px;resize:vertical}
     </div>
     <div class="panel" id="countbox"></div>
     <div id="stockout" class="stockbox" style="margin-top:0"></div>
+    <div class="panel" id="reportbox"><h3>تقارير وتصدير (Excel)</h3>
+      <p class="hint">ملف Excel واحد فيه شيت لكل تقرير: الوارد، المنصرف من المخزن، الجرد، رصيد المخزن، طلبات الشراء، وكل الطلبيات. بيسحب البيانات من قاعدة البيانات مباشرة، مش بس اللي ظاهر على الشاشة.</p>
+      <div class="rng" id="rpq"><button type="button" class="chip" data-rpq="month" aria-pressed="true">الشهر ده</button><button type="button" class="chip" data-rpq="30" aria-pressed="false">آخر 30 يوم</button><button type="button" class="chip" data-rpq="all" aria-pressed="false">الكل</button></div>
+      <div class="row2" style="margin-top:10px"><div><label for="rfrom">من</label><input id="rfrom" type="date"></div><div><label for="rto">إلى</label><input id="rto" type="date"></div></div>
+      <button type="button" class="go" id="rpgo" style="margin-top:10px">تصدير Excel</button>
+      <div class="meta" id="rpst"></div>
+    </div>
   </div>
 
   <div id="p3" class="stockbox" hidden>
@@ -208,6 +215,7 @@ textarea{min-height:80px;resize:vertical}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="firebase-config.js"></script>
 <script>
 const LEG_NAMES=["مكارم","الكورنيش","المخزن","التوريد"];
@@ -928,6 +936,83 @@ function showLogin(msg){
   });
   $("logout").addEventListener("click",()=>auth.signOut());
 })();
+
+/* ===== تقارير وتصدير Excel ===== */
+const isoD=t=>t.getFullYear()+"-"+String(t.getMonth()+1).padStart(2,"0")+"-"+String(t.getDate()).padStart(2,"0");
+const fd=ts=>{if(!ts)return"";const t=new Date(ts);return isoD(t)+" "+String(t.getHours()).padStart(2,"0")+":"+String(t.getMinutes()).padStart(2,"0")};
+function setRange(k){
+  const now=new Date();
+  if(k==="month"){$("rfrom").value=isoD(new Date(now.getFullYear(),now.getMonth(),1));$("rto").value=isoD(now)}
+  else if(k==="30"){$("rfrom").value=isoD(new Date(Date.now()-30*864e5));$("rto").value=isoD(now)}
+  else{$("rfrom").value="";$("rto").value=""}
+  document.querySelectorAll("[data-rpq]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.rpq===k)));
+}
+setRange("month");
+function balanceFrom(sup,reqs,STORE){
+  const m={};
+  sup.forEach(s=>{const x=m[s.item]||(m[s.item]={item:s.item,unit:s.unit||"",in:0,out:0,first:Infinity});x.in+=Number(s.qty)||0;x.first=Math.min(x.first,s.createdAt)});
+  Object.values(stockAdj).forEach(a=>{if(!a||!a.item)return;const x=m[a.item]||(m[a.item]={item:a.item,unit:a.unit||"",in:0,out:0,first:Infinity});if(a.since!==undefined)x.first=Math.min(x.first,a.since)});
+  reqs.forEach(q=>{
+    if(!(q.targets||[]).includes(STORE)||q.kind==="supply")return;
+    const r=(q.resp||{})[STORE];if(!r||r.s!=="sent")return;
+    const x=m[q.item];if(x&&r.t>=x.first)x.out+=Number(q.qty)||0;
+  });
+  return Object.values(m).map(x=>{const adj=Number((stockAdj[x.item]||{}).out)||0,min=Number((mins[x.item]||{}).min)||0;return {...x,adj,bal:x.in-x.out-adj,min}}).sort((a,b)=>a.item.localeCompare(b.item,"ar"));
+}
+async function exportReport(){
+  if(!window.XLSX){alert("مكتبة Excel لسه ما اتحملتش. اتأكد من الإنترنت وحدّث الصفحة.");return}
+  const fv=$("rfrom").value,tv=$("rto").value;
+  const from=fv?new Date(fv+"T00:00:00").getTime():0,to=tv?new Date(tv+"T23:59:59.999").getTime():Infinity;
+  if(from>to){alert("تاريخ البداية بعد النهاية");return}
+  const btn=$("rpgo"),st=$("rpst");btn.disabled=true;st.textContent="جاري تجهيز الملف…";
+  try{
+    const STORE=roleName("store");
+    const inRange=col=>{let q=fs.collection(col);if(from)q=q.where("createdAt",">=",from);if(to<Infinity)q=q.where("createdAt","<=",to);return q.get().then(sn=>sn.docs.map(x=>({id:x.id,...x.data()})))};
+    const all=(q)=>q.get().then(sn=>sn.docs.map(x=>({id:x.id,...x.data()})));
+    const [reqs,sup,cnts,purs,supAll,storeReqs]=await Promise.all([
+      inRange("requests"),inRange("supply"),inRange("stockcount"),inRange("purchases"),
+      all(fs.collection("supply")),all(fs.collection("requests").where("targets","array-contains",STORE))
+    ]);
+    const byTime=(a,b)=>a.createdAt-b.createdAt;
+    reqs.sort(byTime);sup.sort(byTime);cnts.sort(byTime);purs.sort(byTime);
+    const ship=new Map();reqs.filter(q=>q.kind==="supply").forEach(q=>ship.set(q.item+"|"+q.createdAt,q));
+    const wb=XLSX.utils.book_new();wb.Workbook={Views:[{RTL:true}]};
+    const add=(name,rows)=>{
+      const data=rows.length?rows:[{"ملاحظة":"لا توجد بيانات في الفترة دي"}];
+      const ws=XLSX.utils.json_to_sheet(data),keys=Object.keys(data[0]);
+      ws["!cols"]=keys.map(k=>({wch:Math.min(40,Math.max(String(k).length+4,...data.slice(0,200).map(r=>String(r[k]??"").length+2)))}));
+      XLSX.utils.book_append_sheet(wb,ws,name);
+    };
+    const respTxt=(q,p)=>{const r=(q.resp||{})[p];return r&&r.s?(ST[r.s]||r.s):"لم يرد"};
+    const who=q=>q.by+(q.person?" ("+q.person+")":"");
+    const outRows=reqs.filter(q=>(q.targets||[]).includes(STORE)&&q.kind!=="supply").map(q=>({"التاريخ":fd(q.createdAt),"الصنف":q.item,"الكمية":Number(q.qty)||0,"الوحدة":q.unit||"","طلبه":who(q),"رد المخزن":respTxt(q,STORE),"وقت الرد":fd(((q.resp||{})[STORE]||{}).t),"اتقفلت":q.status==="done"?"نعم":"لا","وقت الإقفال":fd(q.doneAt),"عاجل":q.urgent?"نعم":"","ملاحظة":q.note||""}));
+    const inRows=sup.map(s=>{const sh=ship.get(s.item+"|"+s.createdAt);return {"التاريخ":fd(s.createdAt),"الصنف":s.item,"الكمية":Number(s.qty)||0,"الوحدة":s.unit||"","سجّله":sh?who(sh):"—","استلام المخزن":sh?(sh.status==="done"?"تم الاستلام":"بانتظار الاستلام"):"—","وقت الاستلام":sh?fd(sh.doneAt):""}});
+    const cntRows=cnts.flatMap(c=>c.lines.map(l=>({"التاريخ":fd(c.createdAt),"بواسطة":c.by,"الصنف":l.item,"الوحدة":l.unit||"","المحسوب":l.expected,"الفعلي":l.actual,"الفرق":l.diff,"النوع":l.diff===0?"مظبوط":(l.diff<0?"عجز":"زيادة"),"ملاحظة":c.note||""})));
+    const balRows=balanceFrom(supAll,storeReqs,STORE).map(x=>({"الصنف":x.item,"الوحدة":x.unit,"إجمالي الوارد":x.in,"إجمالي المنصرف":x.out,"تسوية الجرد والمسح":x.adj,"الرصيد الحالي":x.bal,"الحد الأدنى":x.min||"","الحالة":x.bal<=0?"خلص":(x.bal<=x.min?"قرّب يخلص":"تمام")}));
+    const purRows=purs.flatMap(o=>o.lines.map((l,i)=>{const dc=(o.dec||{})[i];return {"التاريخ":fd(o.createdAt),"طلبه":who(o),"الصنف":l.item,"الكمية":Number(l.qty)||0,"القرار":dc?(dc.s==="approved"?"موافق":"مرفوض"):"بانتظار القرار","وقت القرار":fd(dc&&dc.t),"السبب":(dc&&dc.r)||"","طُلب من المورد":(o.ord||{})[i]?"نعم":"","وقت الطلب من المورد":fd((o.ord||{})[i]),"ملاحظة":o.note||""}}));
+    const allRows=reqs.map(q=>({"التاريخ":fd(q.createdAt),"الصنف":q.item,"الكمية":Number(q.qty)||0,"الوحدة":q.unit||"","من":who(q),"إلى":(q.targets||[]).join("، "),"النوع":q.kind==="supply"?"توريد":"طلبية","عاجل":q.urgent?"نعم":"","الحالة":q.status==="done"?"اتقفلت":"مفتوحة","الرد":q.kind==="supply"?(q.status==="done"?"تم الاستلام":"بانتظار الاستلام"):(q.targets||[]).map(p=>p+": "+respTxt(q,p)).join(" | "),"وقت الإقفال":fd(q.doneAt),"ملاحظة":q.note||""}));
+    add("ملخص",[
+      {"البند":"الفترة","القيمة":(fv||"من الأول")+" إلى "+(tv||"النهارده")},
+      {"البند":"وقت التصدير","القيمة":fd(Date.now())},
+      {"البند":"الوارد (عدد البنود)","القيمة":inRows.length},
+      {"البند":"المنصرف من المخزن (عدد البنود)","القيمة":outRows.length},
+      {"البند":"الجرود (عدد البنود)","القيمة":cntRows.length},
+      {"البند":"أصناف في رصيد المخزن","القيمة":balRows.length},
+      {"البند":"طلبات الشراء (عدد البنود)","القيمة":purRows.length},
+      {"البند":"كل الطلبيات (عدد البنود)","القيمة":allRows.length},
+      {"البند":"ملاحظة","القيمة":"شيت رصيد المخزن بيعرض الرصيد الحالي ومش مرتبط بالفترة"}
+    ]);
+    add("الوارد",inRows);add("المنصرف من المخزن",outRows);add("الجرد",cntRows);add("رصيد المخزن",balRows);add("طلبات الشراء",purRows);add("كل الطلبيات",allRows);
+    XLSX.writeFile(wb,"kamouna-"+(fv||"all")+"_"+(tv||isoD(new Date()))+".xlsx");
+    st.textContent="تم تجهيز الملف ("+allRows.length+" طلبية، "+inRows.length+" وارد)";
+  }catch(e){st.textContent="";alert("تعذر التصدير: "+(e.code||e.message))}
+  btn.disabled=false;
+}
+document.addEventListener("click",e=>{
+  const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.rpq){setRange(b.dataset.rpq);return}
+  if(b.id==="rpgo"){exportReport()}
+});
 
 /* ===== قفل وفتح الأقسام (بيفتكر اللي طويته) ===== */
 const FOLD_KEY="fold_v1";let foldSt={};try{foldSt=JSON.parse(localStorage.getItem(FOLD_KEY)||"{}")}catch(e){}
