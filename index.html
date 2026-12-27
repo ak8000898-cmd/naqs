@@ -448,9 +448,9 @@ async function addSupply(){
   $("sadd").disabled=true;
   try{
     const now=Date.now();
-    const STORE=roleName("store"),who=getName()||me;
+    const STORE=roleName("store"),who=ensureName()||me;
     await Promise.all(lines.flatMap(l=>[
-      fs.collection("supply").add({item:l.item,qty:l.qty,unit:l.unit,createdAt:now}),
+      fs.collection("supply").add({item:l.item,qty:l.qty,unit:l.unit,createdAt:now,by:me,person:who}),
       fs.collection("requests").add({item:l.item,qty:l.qty,unit:l.unit,targets:[STORE],note:"توريد",urgent:false,kind:"supply",by:me,person:who,createdAt:now,status:"open",resp:{}})
     ]));
     lines.forEach(l=>fs.doc("items/"+ITEM_ID(l.item)).set({name:l.item,unit:l.unit},{merge:true}).catch(()=>{}));
@@ -499,7 +499,7 @@ async function saveCount(){
     if(diff!==0){const o={item:r.item,unit:r.unit||"",out:inc(-diff)};if(!c)o.since=Date.now();b.set(fs.doc("stockadj/"+ITEM_ID(r.item)),o,{merge:true})}
   });
   if(!lines.length){toast("اكتب كمية صنف واحد على الأقل");return}
-  b.set(fs.collection("stockcount").doc(),{by:me,createdAt:Date.now(),note:(($("cnote")||{}).value||"").trim(),lines});
+  b.set(fs.collection("stockcount").doc(),{by:me,person:ensureName()||"",createdAt:Date.now(),note:(($("cnote")||{}).value||"").trim(),lines});
   try{
     await b.commit();counting=false;countVals={};countExtra=[];drawCount();toast("اتحفظ الجرد وتصحح الرصيد");
     const bad=lines.filter(l=>l.diff!==0);
